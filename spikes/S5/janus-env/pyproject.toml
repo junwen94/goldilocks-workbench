@@ -1,0 +1,31 @@
+# S5's separate janus environment (workbench plan, "S5 aiida-mlip with MACE"): the `janus` executable that
+# aiida-mlip's CalcJobs run, as a localhost AiiDA code, apart from goldilocks-agent's own environment. Not a member
+# of the workspace and never installed into it; spikes/S5/s5_env.py installs it into a run folder with
+# `uv sync --locked --project spikes/S5/janus-env`.
+
+[project]
+name = "s5-janus-env"
+version = "0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  # The janus-core that aiida-mlip 0.3.0 declares (janus-core>=0.7.5,<0.8): janus-core 0.9.9 refuses the command
+  # line aiida-mlip 0.3.0 builds ("Please set the `model` parameter explicitly"; S5).
+  "janus-core[mace]==0.7.6",
+  # janus-core 0.7.6 allows typer<1.0, but its `janus` command does not start with typer 0.29.0 or later
+  # (`Option() got an unexpected keyword argument 'click_type'`); 0.28.0 works (S5, 2026-11-28).
+  "typer<0.29",
+  # A direct dependency so that its source below applies: CPU wheels in the Linux container (plan, S5).
+  "torch",
+]
+
+[tool.uv]
+package = false
+environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
