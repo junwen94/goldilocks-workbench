@@ -55,11 +55,13 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
    `web/` components and adapted (same copyright holder, BSD-3-Clause; each ported file cites its source commit).
 10. AiiDA panel (D12; 2026-11-28): organised by task and by what the user has to do, not by AiiDA plugin. Three tabs:
     - **Jobs**: one row per task (its group, M5), in four sections: *needs you* (a plan card or D26 edit awaiting an
-      answer, a run in "needs check", a failed step waiting for the user after D9.7's two repairs), *running* (queued
-      or running, with the scheduler's state), *failed*, and *done* (folded by default). AiiDA's process states and
-      the provenance are in a task's details. Filters by code, computer and section; search. "Needs check" is
-      labelled as such inside *needs you* and never shown as failed; until the start-up catch-up (M8) has reconciled
-      a run, the run shows as "checking", not as its last known state.
+      answer, a job in "needs check", a failed step waiting for the user after D9.7's two repairs), *running* (queued
+      or running, with the scheduler's state), *failed*, and *done* (folded by default). A run here is one plan run,
+      the approved plan on its background thread (D34). A task whose runs and cards fall in different sections has
+      its row in the first of them, in the order above. Each run and each AiiDA process, with its own state and the
+      provenance, is in the task's details. Filters by code, computer and section; search. "Needs check" is labelled
+      as such inside *needs you* and never shown as failed; until the start-up catch-up (M8) has reconciled a run,
+      the run shows as "checking", not as its last known state.
     - **Codes and computers**: one row per code: its AiiDA plugin and version; its Codes (one per code version); the
       computers it is set up on, each with its test job's result; pseudopotential families (Quantum ESPRESSO) or the
       POTCAR library (VASP, M21); the registry's route status (implemented, validated, not integrated; M9). A Code
@@ -68,16 +70,24 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
       failed, passphrase needed, public key refused, connection refused, timed out, host not found), taken from the
       transport's error, never by reading key files.
 
-    The macOS app also shows a system notification when a run enters *needs you* or ends, with the task's name and
-    its new state and no results, and a Dock badge counts the tasks that need the user (M8, M17). D17.4's "job
-    finished" card stays. Proposed by Claude, chosen by the owner: "I agree with your design", then, on the four
-    points taken from Orca, "I want all of 1 to 4". The owner had asked whether the AiiDA tool would have a tab per
-    plugin (aiida-quantumespresso, aiida-vasp, aiida-castep). Not taken, on Claude's reasons: one task often spans
-    plugins (aiida-phonopy over aiida-vasp; an MLIP pre-screen before DFT), parameter forms per plugin would break
-    D37, and the codes after Quantum ESPRESSO arrive only in M21 to M23. The four points (sections by what needs the
-    user, an explicit unconfirmed state, system notifications, and per-agent rows and SSH errors in its settings)
-    take their design from stablyai/orca 1.4.272 (MIT), whose macOS arm64 build's interface strings Claude read on
-    2026-11-28. No code is taken (D23).
+    The macOS app also shows a system notification when a run pauses for the user or ends, the moments at which
+    D34.3 sends a card; a round's decisions gathered on one card (D34.5) raise one notification. It is a typed event
+    of M2's one notifier (hook 18). A Dock badge counts the tasks in *needs you* (M8, M17). D17.4's "job finished"
+    card stays. This brings forward the desktop notice of the roadmap's T06-05 (notifications outside the app, "soon
+    after the first version"), for the macOS app only; T06-05's email and team-chat messages still wait. T06-05's
+    default still holds, on the reason the roadmap gives ("in line with D48's opt-in rule"): by default a notice
+    carries no material names. A task's name can be one, so by default a notification shows the run's new state,
+    with no task name and no results; a D51 preference, off by default, adds the task's name (M12). D48 itself, on
+    traces sent to outside services, is not touched: macOS shows the notification on the user's machine.
+
+    Proposed by Claude, chosen by the owner: "I agree with your design", then, on the four points taken from Orca, "I
+    want all of 1 to 4". The owner had asked whether the AiiDA tool would have a tab per plugin
+    (aiida-quantumespresso, aiida-vasp, aiida-castep). Not taken, on Claude's reasons: one task often spans plugins
+    (aiida-phonopy over aiida-vasp; an MLIP pre-screen before DFT), parameter forms per plugin would break D37, and
+    the codes after Quantum ESPRESSO arrive only in M21 to M23. The four points (sections by what needs the user, an
+    explicit unconfirmed state, system notifications, and per-agent rows and SSH errors in its settings) take their
+    design from stablyai/orca 1.4.272 (MIT), whose macOS arm64 build's interface strings Claude read on 2026-11-28.
+    No code is taken (D23). For choosing the four points, no further reason recorded.
 
 **Not in the first version**
 - Adaptive selection and streaming funnels (D8).
@@ -385,12 +395,15 @@ set-up); one Code per code version (version in `prepend_text`); job options from
 clamped to the computer's limits; extras on every process (thread, step, tool call, plan, parameter source); one
 group per task; read-only failure diagnosis; a doctor (profile, daemon stopped/zero workers/busy, broker round-trip
 broadcast, transport, codes, pseudopotential families against goldilocks-dft's per-file checksums, model reachable);
-the AiiDA panel with its jobs, codes-and-computers and doctor tabs (owner's decision 10); storage policy (remote
-folders kept for the plan's lifetime; cleaning is destructive).
+the AiiDA panel with its jobs, codes-and-computers and doctor tabs (owner's decision 10), the jobs tab with the full
+list of states and the section each falls in, though most states are produced only by M6 to M9; storage policy
+(remote folders kept for the plan's lifetime; cleaning is destructive).
 Implements D4, D21.3, D21.5, D39, D43, D47. Hooks 3, 5, 17. Proof: integration tests on a test profile; the wizard's
 test job on a stand-in code; the doctor detects a stopped daemon, zero workers and a dropped broadcast; a wrong
-pseudopotential checksum is refused; S2's caching tests pass; every run state falls in exactly one section of the
-jobs tab, and "needs check" never in *failed*; each SSH failure cause gets its own message. Waits on S2.
+pseudopotential checksum is refused; S2's caching tests pass; stand-in runs and cards in every state each fall in
+exactly one section of the jobs tab, "needs check" never in *failed*, and a task with items in two sections has its
+row in the first; a Code whose `prepend_text` was edited after the wizard is marked "customised"; each SSH failure
+cause gets its own message. Waits on S2.
 
 **M6 Plans and the plan card** (category 3). Plan schema (steps by registry ID; inputs as literals, output
 references or AiiDA UUIDs; branch points with allowed next steps; caps; a recipe is a plan with open slots and no
@@ -404,7 +417,8 @@ recommendation naming its source, re-check against caps; approval only from the 
 and each job's input digest; D31 receipts, answers files and the fixed responder; `start_run(plan_id)` loading the
 approved document and checking its hash. Implements D9.2–9.4, D25, D26, D27, D31, D34.1, D37. Hooks 14, 15.
 Proof: D25 cap tests; no model tool can answer an approval; D31 stale answer; a test per checker rejection; step-1
-picks on the recorded set meet S1's bar. Waits on S1.
+picks on the recorded set meet S1's bar; a plan card awaiting an answer puts its task in the jobs tab's *needs you*.
+Waits on S1.
 
 **M7 Executor, background runs, research record** (categories 2, 5). One fixed interpreter graph that reads the
 approved plan from its state: select next step; run (long steps as subgraphs); check; branch (router picks among
@@ -423,15 +437,19 @@ the record validates; a revision skips finished steps. Waits on S4.
 **M8 Watcher and recovery** (category 3; riskiest). Submit and pause in separate nodes; key `uuid5(thread, step,
 candidate, repair index)` stored at job creation (S3's route) and looked up before submitting; inputs submitted only
 if their digest matches the approved one; the watcher waits on `call_on_process_finish` with polling as fail-safe,
-runs the step's checks on the owner thread and resumes with a typed outcome; a notification event when a run enters
-*needs you* or ends (owner's decision 10); de-duplication on (thread, process UUID) plus a pending-pause check, for
-resumes and notification events alike; catch-up at start-up (table in "Spec items resolved here"); excepted and
+runs the step's checks on the owner thread and resumes with a typed outcome; de-duplication of resumes on (thread,
+process UUID) plus a pending-pause check; a notification event (owner's decision 10) wherever D34.3 sends a card,
+when a plan run pauses for the user or ends, de-duplicated on (run's thread, pause ID) for a pause and (run's thread,
+end) for the end, so one process can lead to two events, a pause and then the end; catch-up at start-up (table in
+"Spec items resolved here"), with the jobs tab showing each run as "checking" until it is reconciled; excepted and
 killed processes come back as failures to the repair rule, never resubmitted as they were; a bounded diagnostics
 bundle reading only the job's folder; process groups for local subprocesses, killed at restart; D24 (version stamp
 per paused run, start-up list of runs paused by an older version, `goldilocks-agent status`, updater hold).
 Implements D17, D24, D33. Hooks 17, 18. Proof: the crash test with real restarts; two jobs with one key go to "needs
-check"; a duplicate notice resumes nothing twice and raises one notification event; a job that ends while the server
-is down resumes at start-up; a forced update with a renamed node goes to "needs check". Waits on S2, S3, S4.
+check", and their task to *needs you*; a duplicate notice resumes nothing twice and raises one notification event; a
+run that pauses for the user and later ends raises two; a funnel round's decisions on one card raise one; a run not
+yet reconciled at start-up shows as "checking"; a job that ends while the server is down resumes at start-up; a
+forced update with a renamed node goes to "needs check". Waits on S2, S3, S4.
 
 **M9 Quantum ESPRESSO routes and task 1** (categories 1, 2). Routes through aiida-quantumespresso: SCF
 (PwBaseWorkChain), relaxation (PwRelaxWorkChain), bands (PwBandsWorkChain), DOS and PDOS, phonons by DFPT (ph.x →
@@ -445,6 +463,7 @@ now); QE as a registry entry (rule set, plugin and workchain, parser, version, l
 implemented, validated or not integrated). Implements D8 task 1, D9.1, D9.7, D22, D36, D37, D46, D52, D53. Hooks
 1, 2, 3, 8, 13, 16, 17, 20. Proof: D22/D37 round trip and the plumbing allowlist; replay tier for pw.x and ph.x;
 D52, D53 and D46 tests; A3's reader and aiida-quantumespresso's parser give the same values on the recorded outputs;
+a step stopped after D9.7's two repairs puts its task in the jobs tab's *needs you*;
 task 1 end to end on the replay tier in CI; one real cluster run by the owner. Waits on S3,
 S6a.
 
@@ -473,10 +492,11 @@ profile; container: separate user ID, scrubbed environment, file permissions; al
 only, no credentials, no AiiDA files; **network allowed by default**, owner's decision 6; an isolated environment
 per third-party skill source); the shell tool inside the sandbox only; the "Tools and skills" panel (third-party
 skills enabled one by one or by tag); D44 drafts with a typed evidence field; D51 memory (preferences and settings,
-visible and editable, owner or project scope, off in evaluations, outside-channel preference off by default).
-Implements D5, D29, D30, D35, D40.5, D40.7, D44, D51. Hooks 14, 17, 18. Proof: D29 tests on macOS and Linux;
+visible and editable, owner or project scope, off in evaluations; the preference that adds the task's name to system
+notifications, off by default, so that by default they carry no task or material name; owner's decision 10, hook
+18). Implements D5, D29, D30, D35, D40.5, D40.7, D44, D51. Hooks 14, 17, 18. Proof: D29 tests on macOS and Linux;
 skill budgets; a skill naming an unregistered tool fails; with memory off in an evaluation, the next run is
-identical.
+identical; with the notification preference at its default, a notification event carries no task name.
 
 **M13 Task 2, the screening funnel** (category 1). Canonical candidate identity; per-candidate state; a selector
 step (top-k by MLIP score, room for a seeded random selector); routing checks returning a category and reason with
@@ -514,9 +534,11 @@ detected and the model pulled through `POST /api/pull`; the doctor; permission f
 test notification); system notifications from M8's notification events and the Dock badge (owner's decision 10);
 updates held while runs are paused (D24) with the previous lock kept for one-step rollback; on quit with active runs,
 the daemon keeps running if the user agrees; ad hoc signing for internal builds, Developer ID and notarisation once
-the owner holds a membership. Implements D20, D21, D24, D48. Proof: a first launch on a clean macOS account reaches a
-green doctor; a forced update with a paused run goes to "needs check"; a failed update rolls back; a run that pauses
-for the user raises one system notification and raises the Dock badge's count by one.
+the owner holds a membership. Implements D20, D21, D24, D48. Hook 18. Proof: a first launch on a clean macOS account
+reaches a green doctor; a forced update with a paused run goes to "needs check"; a failed update rolls back; in a
+task with nothing in *needs you*, a run that pauses for the user raises one system notification, with no task name
+at the default preference, and raises the Dock badge's count by one; a second pause in the same task raises a second
+notification and leaves the count unchanged.
 
 ### Phase 6: goldilocks-chat
 **M18 goldilocks-chat** (categories 3, 5). The light agent from A1's factory (ada D3): `create_agent` with ToolCallLimitMiddleware (6 calls a turn),
@@ -833,7 +855,7 @@ Data fields and interface shapes only; anything needing new UI, a new parser, a 
 | 15 | executor entry without a model | plan in, record and UUIDs out, answers file, plan hash on approval, headless typed endpoints | M6, M7 | — |
 | 16 | Post Analysis as a registry | named calcfunctions with units, one spectrum type, plots from a typed spec with data saved, renderer Python API, a viewer that plays frames | M4, M9 | trajectory player (T06-01) |
 | 17 | owner and project keys; queryable results | identity only from the session; keyed records; one group per task; key results as AiiDA values; read-only diagnosis; live reads only in the job's folder | M2, M5, M8, M9, M18 | project workspaces (X-01) |
-| 18 | one notifier and one status | typed events; one status for the status command, GUI and self-check; outside-channel preference off by default | M2, M7, M12 | outside channels (T06-05) |
+| 18 | one notifier and one status | typed events; one status for the status command, GUI and self-check; system notifications in the macOS app, T06-05's desktop notice brought forward by owner's decision 10, as typed events of the one notifier, with no task or material name unless the user turns on the D51 preference that adds the task's name (off by default) | M2, M7, M8, M12, M17 | T06-05's email and team-chat messages |
 | 19 | literature and database records | citation update status, measured/computed marks, method context in goldilocks-dft's names, tagged index, reusable indexer, origin of user PDFs, Materials Project records by code, typed structure requests | M3, M14 | — |
 | 20 | DFT codes as registry entries | rule set, plugin and workchain, parser, version, licence note, route status, non-collinear executable allowed, reader interface, reusable D26 comparison | M9, M21–M23 | — |
 
