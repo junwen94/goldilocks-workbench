@@ -84,7 +84,9 @@ check.
   gets exactly one line, `Superseded by changes/<new>/<file>.md`. A `plan.md` may change until the last PR that
   implements it merges. `tools/lint-records.sh` checks the headings and the Supersedes pairs.
 - **Living files** (`README.md`, this file, `NOTICE`) state only the current position. History is in git.
-- **Issues are the inbox (v4-process D13).** `intent.md` is the record of what is wanted.
+- **Issues are the inbox (v4-process D13).** `intent.md` is the record of what is wanted. Issues are opened on
+  `junwen94/goldilocks-workbench`, where the work happens. Name it in `gh` commands (`-R`): without a default, a
+  checkout with an `upstream` remote resolves to `ddmms/goldilocks-workbench`.
 - **Reasons.** Never supply a reason the owner did not give. Write "no reason recorded".
 - **Premises.** When a decision changes a fact, find the accepted decisions that rest on it, in their reason
   or in a premise their text states ("which run on shared network servers"). For each, the new record says

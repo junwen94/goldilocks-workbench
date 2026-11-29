@@ -13,7 +13,7 @@ dependencies = [
   "aiida-pseudo~=1.11.0",
   # From aiida-mlip's main branch, pinned to a commit in [tool.uv.sources] below, until a release supports
   # aiida-core 2.9; then from PyPI again. A goldilocks-agent release made before then keeps the source (owner,
-  # 2026-11-29; plan, "aiida-core and aiida-mlip versions"; ddmms/goldilocks-workbench#2). Its newest release,
+  # 2026-11-29; plan, "aiida-core and aiida-mlip versions"; junwen94/goldilocks-workbench#19). Its newest release,
   # 0.5.0, requires aiida-core~=2.7.4. The pinned commit's pyproject.toml also says 0.5.0, so this requirement
   # matches it, but the version string does not name the code: the installed package's direct_url.json holds the
   # archive's URL, which names the commit. The source applies to this workspace and to a lock made from it. A built
