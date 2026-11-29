@@ -51,7 +51,8 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
    goldilocks-dft returns plain data: parameters with sources, phonon supercell and displacement settings,
    Born-charge settings, and parameter tables shaped for each AiiDA plugin. It imports no AiiDA package and runs
    nothing. Every AiiDA plugin (aiida-quantumespresso, aiida-vasp, aiida-cp2k, aiida-castep, aiida-phonopy,
-   aiida-mlip) and every execution lives in this repository.
+   aiida-mlip) and every execution lives in this repository. Overturned in part by owner's decision 28:
+   goldilocks-dft's mMACE ranking of magnetic orderings, given as advice.
 6. Skill scripts in D29's sandbox may use the network by default (owner's choice over Claude's recommendation of
    deny-by-default). D29's other limits stand.
 7. Local MLIP calculations through aiida-mlip need no approval of their own; they count against the plan card's
@@ -536,9 +537,10 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
       - AGENTS.md's rules 2 and 6, REVIEW.md's item 5 and the README name goldilocks-dft as the source of physics
         values and DFT settings; until the pin moves that source is goldilocks-core 0.3.3, and they now say so.
 28. goldilocks-dft's advice ranking overturns, in part, owner's decision 5 and D37's MLIP clause (2026-11-29). **This
-    overturns, in part and only for a ranking given as advice, owner's decision 5 ("runs nothing" and "every execution
-    lives in this repository") and D37 (amended)'s MLIP clause ("MLIP calculations belong to the Workbench: their
-    settings ... do not go through goldilocks-dft")** (see Supersedes, above). goldilocks-dft keeps ranking magnetic
+    overturns, in part and only for a ranking given as advice, owner's decision 5 ("it does not execute", "runs
+    nothing" and "every execution lives in this repository") and D37 (amended)'s MLIP clause ("MLIP calculations
+    belong to the Workbench: their settings ... do not go through goldilocks-dft"; the owner's words: "MLIP settings
+    do not go through dft [goldilocks-dft]")** (see Supersedes, above). goldilocks-dft keeps ranking magnetic
     orderings by relaxing their moments on mMACE, with its own relaxation settings, as advice on which orderings to
     compute first: not a calculation in a plan, and in neither AiiDA's record nor a result (dft D10,
     junwen94/goldilocks-dft#2, a draft, read at `b694e3b`). The owner chose to keep the ranking in goldilocks-dft,
@@ -548,29 +550,45 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
     recorded). This replaces decision 27's reading of owner's decision 5 "in a narrower sense".
     - Premises (AGENTS.md):
       - D43 still holds, on the owner's reason ("If all our calculations go through AiiDA, AiiDA's own database
-        stores this") and on Claude's reasons, chosen by the owner, for every calculation this repository runs: the
-        advice ranking runs in goldilocks-dft and enters neither AiiDA's record nor a result. A plan step that ranks
+        stores this") and on Claude's reasons, chosen by the owner, for every calculation in a plan: the advice
+        ranking runs in goldilocks-dft and enters neither AiiDA's record nor a result. A plan step that ranks
         orderings (D7's step 4) runs through aiida-mlip; that is Claude's reading in dft D10, not yet checked, and
         M11's proof checks it (decision 27).
-      - D41 still holds, on Claude's reasons, chosen by the owner, and on the owner's "at this stage we only plan to
-        use MACE" (no reason recorded): every MLIP calculation this repository runs uses MACE through janus-core and
-        aiida-mlip; the advice ranking's mMACE runs in goldilocks-dft.
-      - D37's rule for DFT inputs, and its MLIP clause for every MLIP calculation this repository runs, still hold,
-        on the owner's calls (no reason recorded).
-      - D36, hook 2 and D52 still hold: the ranking's energies never enter a result, the D36 record, hook 2 or D52's
-        ranking, and the magnetic-orderings card labels them as advice (decision 27).
+      - D41 still holds, on Claude's reasons, chosen by the owner, on the owner's "at this stage we only plan to use
+        MACE" and on the owner's amendment "For MLIP we want to use aiida-mlip" (no reasons recorded): every MLIP
+        calculation the Workbench's MLIP tools run uses MACE through janus-core and aiida-mlip; the advice ranking's
+        mMACE runs in goldilocks-dft.
+      - D37's rule for DFT inputs, and its MLIP clause for every MLIP calculation the Workbench's MLIP tools run,
+        still hold, on the owner's calls (no reason recorded). AGENTS.md's rule 6 still reads correctly: it governs
+        the MLIP calculations this repository runs.
+      - D36 still holds, on Claude's reasons, chosen by the owner (each round's decisions must be recorded anyway,
+        for D32's evaluations and for reports; as an output it is not one more record to keep in step). When a
+        plan's set of orderings follows the advice (dft D10's part 4), the D36 record names the advice,
+        goldilocks-dft's version and the ranking's settings as the reason, without its energies (Claude's reading,
+        for M6 and M7).
+      - D52 still holds, on Claude's reasons, chosen by the owner (a run can end in another ordering, and D7's and
+        D32's ranking depends on it): the ranking's energies never enter a result, the D36 record, hook 2 or D52's
+        ranking, and the magnetic-orderings card labels them as advice from M4 on. D52's reason bears on the advice
+        too, since its relaxation can end in another ordering; whether goldilocks-dft's ranking marks orderings that
+        were not kept is for goldilocks-dft's records (Claude's reading). Hook 2 still holds, as the plan's hooks do
+        (Claude's proposals, to which the owner did not object; no reason recorded).
+      - D13.2 still holds, on Claude's reasons, chosen by the owner (the simplest path; its rollback is written down).
+        The predecessor's site runs the mMACE ranking in its magnetic-orderings card today
+        (`spikes/S1/predecessor/tools_dft_workbench.json`), so whether chat offers it is weighed in M18 against that
+        parity and against one ranking queue shared by every user (dft D10's known cost).
       - D20 and D21 still hold, on the owner's call (D20: "a container as well, and an app as well") and on Claude's
         reasons, chosen by the owner (D21: the app stays small; the backend updates without a new app download). A
         ranking needs several GB: an mMACE worker peaked at 4.3 GB for 128 atoms and 6.3 GB for 200 on Linux, and
         goldilocks-core refuses structures above 200 atoms by default (dft D10's facts). That bears on where
-        goldilocks-dft runs (dft D19), on Macs with little memory, and on the shared chat instance, where one
-        ranking queue serves every user (dft D10's known cost). Whether chat and Ada request the ranking at all is
-        for M18 and the ada plan (Claude's reading).
-29. junwen94/goldilocks-workbench#24's items are in goldilocks-dft 0.1.0 (2026-11-29). S3's per-step wall time (each
-    pw.x step's `max_seconds` fits the wall time of its own AiiDA job) and S6a's QE `report` (left at its default or
-    set above 0, so that D52 can read per-site moments) are in goldilocks-dft 0.1.0 (dft D9, read at `b694e3b`). The
-    owner chose that in goldilocks-dft's spec after its review, as Claude recommended there. No reason of the owner's
-    recorded. This list adds no rows for them, and decision 23's and decision 27's lines on #24 are answered.
+        goldilocks-dft runs (dft D19), on Macs with little memory (risk 7, M17's doctor), on the shared chat instance
+        (M18) and on Ada's VMs (the ada plan's S10 and A2).
+29. junwen94/goldilocks-workbench#24's items are in goldilocks-dft 0.1.0's scope (2026-11-29). S3's per-step wall
+    time (each pw.x step's `max_seconds` fits the wall time of its own AiiDA job) and S6a's QE `report` (left at its
+    default or set above 0, so that D52 can read per-site moments) are in goldilocks-dft 0.1.0's scope (dft D9, a
+    draft, junwen94/goldilocks-dft#2, read at `b694e3b`). The owner chose that in goldilocks-dft's spec after its
+    review, as Claude recommended there. No reason of the owner's recorded. The goldilocks-dft dependencies list
+    (below) adds no rows for them, and decision 23's and decision 27's lines on #24 are answered. If 0.1.0 is late,
+    the owner's decision on M9's interim route (decision 27) covers these two items too.
 
 **Not in the first version**
 - Adaptive selection and streaming funnels (D8).
@@ -907,11 +925,13 @@ longer operation; weekly live sweep set up.
 **M4 Frontend foundation** (category 2). Shared UI package, generated types, the five UI languages carried into
 `i18n/` (owner's decision 8); panels and cards for Find in Databases, DFT and Structure Builder: DFT settings forms
 generated from goldilocks-dft's capabilities; structure, magnetic-orderings and bundle cards ported from
-goldilocks-core's `web/` (cite the commit; owner's decision 9); a viewer comparison (WEAS carried, MatterViz, 3Dmol:
+goldilocks-core's `web/` (cite the commit; owner's decision 9), the magnetic-orderings card labelling the mMACE ranking
+as advice (owner's decision 28); a viewer comparison (WEAS carried, MatterViz, 3Dmol:
 frames, room for moment arrows, size, licence, offline bundle; WEAS stays unless MatterViz wins). Implements D12,
 D21.6. Hook 16 (viewer that plays frames). Proof: eslint, strict tsc, vitest pass; types in sync; Playwright smoke
-of the apps on the recorded-reply model; the shared packages build the chat, agent and Ada apps (ada D7); check finds
-no `dangerouslySetInnerHTML` and no CDN URLs.
+of the apps on the recorded-reply model; the shared packages build the chat, agent and Ada apps (ada D7); the ranking
+is shown with its advice label and its energies are never offered as results; check finds no
+`dangerouslySetInnerHTML` and no CDN URLs.
 
 ### Phase 2b: goldilocks-Ada (ada D1)
 **A1 to A5** are in `changes/2026-11-26-ada/plan.md`: the light agent factory that chat reuses (A1), Ada's server
@@ -1077,7 +1097,8 @@ E0–E2. Waits on dependency 4.
 ### Phase 5: the macOS app
 **M17 macOS app** (category 3). Electron shell with uv bundled and checksummed; first launch with progress (locked
 environments for the backend, goldilocks-dft and MLIP; AiiDA profile and daemon; MACE weights checksummed; Ollama
-detected and the model pulled through `POST /api/pull`; the doctor; permission for system notifications asked, with a
+detected and the model pulled through `POST /api/pull`; the doctor, which reports memory for Ollama's model and for
+goldilocks-dft's mMACE ranking (owner's decision 28); permission for system notifications asked, with a
 test notification); system notifications from M8's notification events and the Dock badge (owner's decision 10);
 updates held while runs are paused (D24) with the previous lock kept for one-step rollback; on quit with active runs,
 the daemon keeps running if the user agrees; ad hoc signing for internal builds, Developer ID and notarisation once
@@ -1090,7 +1111,9 @@ notification and leaves the count unchanged.
 ### Phase 6: goldilocks-chat
 **M18 goldilocks-chat** (categories 3, 5). The light agent from A1's factory (ada D3): `create_agent` with ToolCallLimitMiddleware (6 calls a turn),
 ModelCallLimitMiddleware, HumanInTheLoopMiddleware for the predecessor's confirmation tools, `interrupt()` for
-choices, a checkpointer; the chat profile (Find in Databases, DFT, Structure Builder with at most 500 atoms in any
+choices, a checkpointer; whether the chat profile offers goldilocks-dft's mMACE ranking, given as advice, weighed
+against D13.2's parity (the predecessor's card runs it) and one ranking queue shared by every user (owner's decision
+28); the chat profile (Find in Databases, DFT, Structure Builder with at most 500 atoms in any
 structure it returns, supercells at most 64 times the input cell and 30 s per operation, ada D6 and the ada plan's
 owner's answer 3); the chat app; an anonymous owner key from a
 signed session cookie, checked on every thread read and write; carried retention and concurrency limits; no shell,
@@ -1140,7 +1163,7 @@ M3 · ada D1 to D11: `changes/2026-11-26-ada/plan.md`.
 | 4 | **Scope for one maintainer** | all | gates; D8 (task 4 later first); D22 (stage codes); chat reuses shared parts and A1's light agent; the "Not in the first version" lists, here and in the ada plan; Ada adds one module (`slurm`) to M1 to M4's parts, and ada D1's revisit clause lets M5 start if Ada stalls (ada D1 removed "agent first") |
 | 5 | **Deep Agents and LangGraph move fast** | M7, M12 | pinned minor versions; public API only; S4 tests kept as regression tests |
 | 6 | **Security**: local server, sandbox (Seatbelt is deprecated by Apple; network allowed by default widens what a skill can send out), shared chat, container, supply chain | M2, M10, M12, M18 | M2 security tests; D29 tests on macOS and Linux; skills only from Goldilocks or sources the user adds (D5), enabled one by one (D30); owner key in chat; container defaults; locks, checksums, dependabot |
-| 7 | **MACE install and speed on Macs** | M11, M17 | S5; CPU float64 default; isolated janus environment; install progress |
+| 7 | **MACE install and speed on Macs**; goldilocks-dft's mMACE ranking needs 4.3 to 6.3 GB (owner's decision 28) | M11, M17 | S5; CPU float64 default; isolated janus environment; install progress; M17's doctor reports the memory |
 | 8 | **Privacy of D7 data and LangSmith** | M16 | private data only in ddmms/goldilocks; evaluators run locally; hashed leak check in CI; inputs hidden in private traces; owner holds the key; shipped builds never trace |
 | 9 | **Licences** of carried and ported code and third-party assets | M3, M4, M9, M21 | NOTICE and its check; ported goldilocks-core files cite their commit; phonon viewer and third-party logos dropped; CompMat-Bench and GENIUS strings fetched at test time; VASP replay recordings committed without OUTCAR's POTCAR header blocks, and a check that fails on `VRHFIN`, `TITEL` or `End of Dataset` (owner's decision 12) |
 | 10 | **Caching pitfalls** | M5, M9 | S2, S3; version in `prepend_text`; "reused from" on cards; retries that must not reuse a failure turn caching off |
@@ -1253,8 +1276,9 @@ Source `stfc/goldilocks-agent` @ `ea757c7`. Each carried file starts with a line
 
 ## goldilocks-dft dependencies (input to goldilocks-dft's records)
 
-goldilocks-dft returns plain data and runs nothing that enters a plan or AiiDA's record (owner's decision 5; its mMACE
-ranking of magnetic orderings is advice, owner's decision 28). In the order the Workbench needs it:
+goldilocks-dft returns plain data and runs nothing (owner's decision 5), apart from its mMACE ranking of magnetic
+orderings, given as advice (owner's decision 28, which overturns decision 5 in part). In the order the Workbench needs
+it:
 
 | # | Need | Decision | Waits | If late |
 |---|---|---|---|---|
