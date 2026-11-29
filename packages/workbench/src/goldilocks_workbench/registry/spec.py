@@ -9,7 +9,8 @@ says why a tool cannot run here, as ChemGraph's runtime requirements do (``src/c
 
 An entry is checked when it is made, and every problem is reported at once:
 - the ID is ``source:name`` (hook 14), the source being the name of the tool's module;
-- the input model, and every object inside it, refuses unknown keys (``extra="forbid"``; plan, M1);
+- the input model, and every object inside it, refuses unknown keys (``extra="forbid"``; plan, M1), and every
+  choice between objects in it is labelled, a discriminated union (plan, owner's decision 18);
 - there is at least one example, and each example's arguments pass the same check as a live call
   (``dispatch.arguments``; D10; plan, M1); every hint in the input can be used by a refusal;
 - every number and every ``Value`` in the input and return schemas has a declared unit (D10), and in the result a
@@ -163,8 +164,9 @@ def schema_problems(schema: Mapping[str, Any], *, role: str, arguments: bool) ->
     """What a tool's JSON schema lacks: a unit on every number and every record that carries one, such as ``Value``
     (D10); in a result, a ``Value`` for every number whose unit is not ``1`` and not operational (hook 7; owner's
     decisions 15 and 16); for
-    arguments, the refusal of unknown keys on every object (plan, M1). A unit on a field covers its items, entries
-    and branches; a record that carries its own unit is not looked into."""
+    arguments, the refusal of unknown keys on every object (plan, M1) and a label on every choice between objects
+    (owner's decision 18). A unit on a field covers its items, entries and branches; a record that carries its own
+    unit is not looked into."""
     definitions: Mapping[str, Any] = schema.get("$defs", {})
     problems: list[str] = []
     visited: set[tuple[str, str | None, bool]] = set()
@@ -194,6 +196,8 @@ def schema_problems(schema: Mapping[str, Any], *, role: str, arguments: bool) ->
                 problems.append(f"{where} is a number in {unit}; a result with a unit other than 1 is a Value")
         if arguments and "properties" in node and node.get("additionalProperties") is not False:
             problems.append(f"{where} does not refuse unknown keys (extra='forbid')")
+        if arguments and "discriminator" not in node and _unlabelled_choice(node, definitions):
+            problems.append(f"{where} is a choice between objects with no label; make it a discriminated union")
         for name, child in node.get("properties", {}).items():
             walk(child, f"{path}.{name}" if path else name, None)
         for child in node.get("patternProperties", {}).values():
@@ -208,6 +212,19 @@ def schema_problems(schema: Mapping[str, Any], *, role: str, arguments: bool) ->
 
     walk(schema, "", None)
     return problems
+
+
+def _unlabelled_choice(node: Mapping[str, Any], definitions: Mapping[str, Any]) -> bool:
+    """Whether the node offers two or more values, one of them an object, with no discriminator."""
+    branches = [_target(b, definitions) for b in node.get("anyOf") or node.get("oneOf") or ()]
+    real = [b for b in branches if b.get("type") != "null"]
+    return len(real) > 1 and any(b.get("type") == "object" or "properties" in b for b in real)
+
+
+def _target(node: object, definitions: Mapping[str, Any]) -> Mapping[str, Any]:
+    while isinstance(node, Mapping) and isinstance(node.get("$ref"), str):
+        node = definitions.get(node["$ref"].removeprefix("#/$defs/"), {})
+    return node if isinstance(node, Mapping) else {}
 
 
 def _is_number(node: Mapping[str, Any]) -> bool:
