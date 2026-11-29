@@ -21,7 +21,7 @@ from langgraph.types import Command, interrupt
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, computed_field, field_serializer, model_validator
 
 from goldilocks_workbench.contracts import DIMENSIONLESS, ErrorEnvelope, ToolFailure, Unit
-from goldilocks_workbench.dispatch import Dispatcher, Outcome, adispatch, dispatch, unknown_tool
+from goldilocks_workbench.dispatch import Dispatcher, MemoryStore, Outcome, adispatch, dispatch, unknown_tool
 from goldilocks_workbench.dispatch.langchain import RegistryTool, guards, langchain_tools, tool_node
 from goldilocks_workbench.registry import Availability, Example, Form, Registry, ToolContext, ToolModule, ToolSpec
 
@@ -195,6 +195,7 @@ TOOLS = {
     "bubbles": make("bubbles", raise_interrupt),
 }
 CONTEXT = ToolContext(tool_call_id="call_1")
+STORE = MemoryStore()
 FAILURES = [
     ("fails", "upstream_error", True),
     ("limit", "limit_exceeded", False),
@@ -223,7 +224,10 @@ def error_of(outcome: Outcome) -> ErrorEnvelope:
 
 def run_both(tool: ToolSpec, arguments: object) -> list[Outcome]:
     """The outcome of the same call on the synchronous and on the asynchronous path."""
-    return [dispatch(tool, arguments, CONTEXT), asyncio.run(adispatch(tool, arguments, CONTEXT))]
+    return [
+        dispatch(tool, arguments, CONTEXT, store=STORE),
+        asyncio.run(adispatch(tool, arguments, CONTEXT, store=STORE)),
+    ]
 
 
 # Every way a call ends, on both paths
@@ -281,12 +285,12 @@ def test_every_failure_becomes_one_envelope_on_both_paths(tool: str, kind: str, 
 
 
 def test_a_returned_error_envelope_is_passed_on_as_it_is() -> None:
-    assert error_of(dispatch(TOOLS["limit"], {"formula": "GaAs"}, CONTEXT)) is LIMIT
+    assert error_of(dispatch(TOOLS["limit"], {"formula": "GaAs"}, CONTEXT, store=STORE)) is LIMIT
 
 
 def test_a_result_is_always_validated_against_the_declared_model() -> None:
-    assert dispatch(TOOLS["dict"], {"formula": "GaAs"}, CONTEXT).result == Found(count=3)
-    sub = dispatch(TOOLS["subclass"], {"formula": "GaAs"}, CONTEXT)
+    assert dispatch(TOOLS["dict"], {"formula": "GaAs"}, CONTEXT, store=STORE).result == Found(count=3)
+    sub = dispatch(TOOLS["subclass"], {"formula": "GaAs"}, CONTEXT, store=STORE)
     assert type(sub.result) is Found and sub.content == '{"result":{"count":2}}'
 
 
@@ -299,14 +303,14 @@ def test_a_result_is_read_by_alias_and_name_and_written_as_its_schema_shows_it()
     ]
     for model, answer, content in cases:
         spec = make(model.__name__.lower(), lambda a, c, answer=answer: answer, return_model=model)
-        outcome = dispatch(spec, {"formula": "GaAs"}, CONTEXT)
+        outcome = dispatch(spec, {"formula": "GaAs"}, CONTEXT, store=STORE)
         assert outcome.content == content
         assert set(outcome.message["result"]) <= set(spec.return_schema["properties"])
 
 
 def test_an_input_model_that_raises_is_answered_with_its_type_only(caplog: pytest.LogCaptureFixture) -> None:
     arguments = {"formula": "secret-123"}
-    tool = RegistryTool(TOOLS["picky_input"])
+    tool = RegistryTool(TOOLS["picky_input"], STORE)
     with caplog.at_level(logging.WARNING):
         outcomes = run_both(TOOLS["picky_input"], arguments)
         answers = [
@@ -328,7 +332,7 @@ def test_no_exception_text_reaches_the_model_or_the_log(caplog: pytest.LogCaptur
     with caplog.at_level(logging.WARNING):
         outcomes = [
             *run_both(TOOLS["crashes"], {"formula": "GaAs"}),
-            dispatch(TOOLS["leaky"], {"formula": "GaAs"}, CONTEXT),
+            dispatch(TOOLS["leaky"], {"formula": "GaAs"}, CONTEXT, store=STORE),
         ]
     assert error_of(outcomes[0]).message == "The tool failed with RuntimeError."
     assert all("secret-123" not in o.content for o in outcomes) and "secret-123" not in caplog.text
@@ -337,9 +341,9 @@ def test_no_exception_text_reaches_the_model_or_the_log(caplog: pytest.LogCaptur
 
 def test_langgraph_s_interrupt_and_cancellation_pass_through() -> None:
     with pytest.raises(GraphInterrupt):
-        dispatch(TOOLS["bubbles"], {"formula": "GaAs"}, CONTEXT)
+        dispatch(TOOLS["bubbles"], {"formula": "GaAs"}, CONTEXT, store=STORE)
     with pytest.raises(GraphInterrupt):
-        asyncio.run(adispatch(TOOLS["bubbles"], {"formula": "GaAs"}, CONTEXT))
+        asyncio.run(adispatch(TOOLS["bubbles"], {"formula": "GaAs"}, CONTEXT, store=STORE))
 
     async def cancelled(args: Query, context: ToolContext) -> Found:
         raise asyncio.CancelledError
@@ -348,16 +352,16 @@ def test_langgraph_s_interrupt_and_cancellation_pass_through() -> None:
         raise KeyboardInterrupt
 
     with pytest.raises(asyncio.CancelledError):
-        asyncio.run(adispatch(make("cancelled", cancelled), {"formula": "GaAs"}, CONTEXT))
+        asyncio.run(adispatch(make("cancelled", cancelled), {"formula": "GaAs"}, CONTEXT, store=STORE))
     with pytest.raises(KeyboardInterrupt):
-        dispatch(make("interrupted", interrupted), {"formula": "GaAs"}, CONTEXT)
+        dispatch(make("interrupted", interrupted), {"formula": "GaAs"}, CONTEXT, store=STORE)
 
 
 def test_an_async_tool_runs_on_its_own_loop_on_the_sync_path_unless_a_loop_is_running() -> None:
-    assert dispatch(TOOLS["later"], {"formula": "GaAs"}, CONTEXT).result == Found(count=4)
+    assert dispatch(TOOLS["later"], {"formula": "GaAs"}, CONTEXT, store=STORE).result == Found(count=4)
 
     async def from_a_loop() -> Outcome:
-        return dispatch(TOOLS["later"], {"formula": "GaAs"}, CONTEXT)
+        return dispatch(TOOLS["later"], {"formula": "GaAs"}, CONTEXT, store=STORE)
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -385,7 +389,7 @@ def test_on_the_async_path_synchronous_tools_and_availability_checks_run_in_work
     tool = make("waits", waits, availability=checks)
 
     async def three() -> list[Outcome]:
-        return await asyncio.gather(*(adispatch(tool, {"formula": "x"}, CONTEXT) for _ in range(3)))
+        return await asyncio.gather(*(adispatch(tool, {"formula": "x"}, CONTEXT, store=STORE) for _ in range(3)))
 
     assert all(o.result == Found(count=1) for o in asyncio.run(three()))
     assert len(threads) == 6 and threading.main_thread().name not in threads
@@ -402,7 +406,7 @@ def test_the_dispatcher_finds_tools_by_model_name_never_by_an_alias() -> None:
     registry = Registry(
         [ToolModule("demo", "Demo", "goldilocks-workbench", frozenset(Form), (TOOLS["count"], TOOLS["later"]))]
     )
-    dispatcher = Dispatcher(registry)
+    dispatcher = Dispatcher(registry, STORE)
     good = dispatcher.call("demo_count", {"formula": "Si"}, CONTEXT)
     assert isinstance(good, Outcome) and good.result == Found(count=2)
     later = asyncio.run(dispatcher.acall("demo_later", {"formula": "Si"}, CONTEXT))
@@ -431,7 +435,7 @@ def call(name: str, args: dict[str, Any], call_id: str = "call_7") -> dict[str, 
 
 
 def test_a_tool_call_gets_a_tool_message_with_its_id_name_and_status() -> None:
-    good = RegistryTool(TOOLS["count"]).invoke(call("demo_count", {"formula": "GaAs"}))
+    good = RegistryTool(TOOLS["count"], STORE).invoke(call("demo_count", {"formula": "GaAs"}))
     assert isinstance(good, ToolMessage)
     assert (good.tool_call_id, good.name, good.status, good.content) == (
         "call_7",
@@ -441,20 +445,20 @@ def test_a_tool_call_gets_a_tool_message_with_its_id_name_and_status() -> None:
     )
     assert CALLS == ["count call_7"]
     for bad in (
-        RegistryTool(TOOLS["fails"]).invoke(call("demo_fails", {"formula": "GaAs"})),
-        asyncio.run(RegistryTool(TOOLS["fails"]).ainvoke(call("demo_fails", {"formula": "GaAs"}))),
+        RegistryTool(TOOLS["fails"], STORE).invoke(call("demo_fails", {"formula": "GaAs"})),
+        asyncio.run(RegistryTool(TOOLS["fails"], STORE).ainvoke(call("demo_fails", {"formula": "GaAs"}))),
     ):
         assert isinstance(bad, ToolMessage) and bad.status == "error" and bad.tool_call_id == "call_7"
         assert json.loads(str(bad.content))["error"]["kind"] == "upstream_error"
 
 
 def test_without_a_tool_call_the_answer_is_the_content() -> None:
-    assert RegistryTool(TOOLS["count"]).invoke({"formula": "GaAs"}) == '{"result":{"count":4}}'
+    assert RegistryTool(TOOLS["count"], STORE).invoke({"formula": "GaAs"}) == '{"result":{"count":4}}'
 
 
 def test_the_model_cannot_pass_langchain_s_own_names_as_arguments() -> None:
     sneaky = {"formula": "GaAs", "self": "x", "tool_call_id": "x", "config": {}, "run_manager": "x", "callbacks": "y"}
-    tool = RegistryTool(TOOLS["count"])
+    tool = RegistryTool(TOOLS["count"], STORE)
     for answer in (tool.invoke(call("demo_count", sneaky)), asyncio.run(tool.ainvoke(call("demo_count", sneaky)))):
         assert isinstance(answer, ToolMessage) and answer.status == "error"
         problems = json.loads(str(answer.content))["error"]["problems"]
@@ -465,7 +469,7 @@ def test_the_model_cannot_pass_langchain_s_own_names_as_arguments() -> None:
 def test_the_model_is_shown_the_registry_s_schema_and_summary_and_nothing_is_changed() -> None:
     spec = make("schema", count)
     before = (json.dumps(spec.input_schema, sort_keys=True), spec.content_hash)
-    schema = RegistryTool(spec).tool_call_schema
+    schema = RegistryTool(spec, STORE).tool_call_schema
     assert isinstance(schema, dict)
     shown = dict(schema)
     assert shown.pop("description") == "A tool for the tests." and shown == spec.input_schema
@@ -473,7 +477,7 @@ def test_the_model_is_shown_the_registry_s_schema_and_summary_and_nothing_is_cha
 
 
 def test_concurrent_async_calls_keep_their_own_ids() -> None:
-    tool = RegistryTool(TOOLS["later"])
+    tool = RegistryTool(TOOLS["later"], STORE)
 
     async def run_all() -> list[Any]:
         return await asyncio.gather(*(tool.ainvoke(call("demo_later", {"formula": "GaAs"}, f"c{i}")) for i in range(3)))
@@ -486,7 +490,7 @@ def test_langchain_tools_wraps_every_tool_of_a_registry() -> None:
     registry = Registry(
         [ToolModule("demo", "Demo", "goldilocks-workbench", frozenset(Form), (TOOLS["count"], TOOLS["later"]))]
     )
-    assert [t.name for t in langchain_tools(registry)] == ["demo_count", "demo_later"]
+    assert [t.name for t in langchain_tools(registry, STORE)] == ["demo_count", "demo_later"]
 
 
 # A real tool node, synchronous and asynchronous: pauses, resumes, typed answers, unknown names, foreign tools
@@ -515,7 +519,7 @@ def drive(graph: Any, value: Any, thread: str, asynchronous: bool) -> Any:
 @pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
 @pytest.mark.parametrize("pause", [pauses, pauses_later], ids=["sync-tool", "async-tool"])
 def test_a_pause_inside_a_tool_reaches_the_graph_and_resumes(asynchronous: bool, pause: Callable[..., object]) -> None:
-    graph = graph_of(tool_node(registry_of(make("pauses", pause))))
+    graph = graph_of(tool_node(registry_of(make("pauses", pause)), STORE))
     first = drive(graph, asking("demo_pauses"), "t1", asynchronous)
     assert first["__interrupt__"][0].value == {"question": "which GaAs?"}
     last = drive(graph, Command(resume="abc"), "t1", asynchronous)["messages"][-1]
@@ -525,7 +529,7 @@ def test_a_pause_inside_a_tool_reaches_the_graph_and_resumes(asynchronous: bool,
 
 @pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
 def test_a_wrong_answer_to_a_typed_pause_keeps_the_pause(asynchronous: bool) -> None:
-    graph = graph_of(tool_node(registry_of(make("asks", asks_typed))))
+    graph = graph_of(tool_node(registry_of(make("asks", asks_typed)), STORE))
     drive(graph, asking("demo_asks"), "t2", asynchronous)
     with pytest.raises(ValidationError):
         drive(graph, Command(resume={"wrong": 1}), "t2", asynchronous)
@@ -536,7 +540,7 @@ def test_a_wrong_answer_to_a_typed_pause_keeps_the_pause(asynchronous: bool) -> 
 
 @pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
 def test_the_guard_answers_an_unknown_tool_with_the_envelope(asynchronous: bool) -> None:
-    graph = graph_of(tool_node(registry_of(TOOLS["count"])))
+    graph = graph_of(tool_node(registry_of(TOOLS["count"]), STORE))
     last = drive(graph, asking("demo_cuont"), "t3", asynchronous)["messages"][-1]
     assert isinstance(last, ToolMessage) and last.status == "error" and last.tool_call_id == "call_9"
     error = json.loads(str(last.content))["error"]
