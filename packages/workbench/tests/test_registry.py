@@ -296,6 +296,22 @@ def test_a_result_number_with_a_unit_other_than_1_must_be_a_value(field_type: An
     assert schema_problems_of(field_type, role="input") == ()
 
 
+@pytest.mark.parametrize(
+    "field_type",
+    [
+        Annotated[float, Unit("h", operational=True)],
+        Annotated[list[float], Unit("core-hour", operational=True)],
+        Annotated[dict[str, int], Unit("MB", operational=True)] | None,
+    ],
+)
+def test_an_operational_result_may_stay_a_plain_number_with_its_unit(field_type: Any) -> None:
+    assert schema_problems_of(field_type) == ()
+
+
+def test_an_operational_number_still_needs_a_unit() -> None:
+    assert has(schema_problems_of(dict[str, float]), "result field x[] is a number with no unit")
+
+
 def test_a_value_argument_needs_a_unit_too() -> None:
     assert has(schema_problems_of(Value, role="input"), "input field x is a Value with no unit")
 
