@@ -198,10 +198,11 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
       - D20 and D21 still hold, on the owner's call (D20) and on Claude's reasons, chosen by the owner (D21): nothing
         shipped changes, since only the check fetches the tokenizer.
 16. Operational quantities (2026-11-29). Proposed by Claude on #29, chosen by the owner: "OK." (Translated from
-    Chinese by Claude.) No reason recorded. A result number about running the work rather than about the material,
-    such as a job's wall time, core-hours or memory, declares its unit with `operational=True` and may stay a plain
-    number with that unit, since no evidence kind fits it: decision 15's rule that a result number whose unit is not
-    `1` is a Value does not apply to it. It still declares its unit (D10), and review watches the mark for misuse.
+    Chinese by Claude.) A result number about running the work rather than about the material, such as a job's wall
+    time, core-hours or memory, declares its unit with `operational=True` and may stay a plain number with that unit:
+    decision 15's rule that a result number whose unit is not `1` is a Value does not apply to it. It still declares
+    its unit (D10), and review watches the mark for misuse. Claude's reason, chosen by the owner: no evidence kind fits
+    such a number. No reason of the owner's recorded.
     - Premises (AGENTS.md):
       - Decision 15's rule on results still holds for every other result number, on the owner's choice (no reason
         recorded).
@@ -220,10 +221,10 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
         ToolUniverse, whose conversion took the first branch that changed a value ("366" became 366 where a string was
         allowed); an optional field has one such value (Claude's reading).
 18. A choice between objects in a tool's arguments carries a label (2026-11-29). Proposed by Claude on #30, chosen by
-    the owner: "Go with your suggestions." (Translated from Chinese by Claude.) No reason recorded. In a tool's input,
-    a union that includes an object is a discriminated union: each branch carries a field, such as `op`, whose value
-    names it, so that a refusal can name the branch and the wrong field. The registry refuses a tool whose input has a
-    choice between objects without one.
+    the owner: "Go with your suggestions." (Translated from Chinese by Claude.) In a tool's input, a union that includes
+    an object is a discriminated union: each branch carries a field, such as `op`, whose value names it. The registry
+    refuses a tool whose input has a choice between objects without one. Claude's reason, chosen by the owner: a
+    refusal can then name the branch and the wrong field. No reason of the owner's recorded.
     - Premises (AGENTS.md):
       - D10 still holds (Pydantic arguments, "did you mean" hints for a small model), on the owner's reason and on the
         amendments Claude proposed.
