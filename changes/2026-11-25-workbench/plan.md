@@ -232,6 +232,16 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
       - M3's "typed operation union" (Structure Builder) still holds, on Claude's resolution in this plan: the
         operations become a union discriminated by a label field. D15 names the operations, not their schema, so it is
         not touched.
+19. A registry tool's arguments: the Pydantic model defines and checks them; LangChain gets their JSON schema
+    (2026-11-29). Proposed by Claude in the conversation, chosen by the owner, who answered Claude's explanation with
+    "ok" (the owner's word, in English; Claude reads it as agreement). A registry tool is a LangChain tool whose
+    `args_schema` is its input model's JSON schema as a dict, and the dispatch path checks the arguments with the
+    input model (`check_arguments`). Claude's reason, chosen by the owner: LangChain then neither validates first, in
+    its lax mode, nor answers a slip in its own words. No reason of the owner's recorded.
+    - Premises (AGENTS.md):
+      - D10 still holds, on the owner's reason and on the amendments Claude proposed, to which the owner did not
+        object: tools are Python, LangChain tools with Pydantic arguments, and there are no pure-JSON tool descriptors,
+        since the JSON schema is generated from the model, never written by hand.
 20. A labelled union is converted in the branch its label names (2026-11-29). Proposed by Claude on #30, from the
     review's finding, chosen by the owner, who picked "Convert as usual (recommended)" (translated from Chinese by
     Claude). In a tool's arguments, a labelled union (decision 18) gets the same JSON-type conversion as an object
@@ -254,6 +264,22 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
         field. Inside a branch it now also gives "did you mean" and the hints (review of #30).
       - M3's "typed operation union" still holds, on Claude's resolution in this plan: its operations are converted in
         their branch.
+21. A paused tool runs again from its start when the run resumes (2026-11-29). Proposed by Claude on #31, chosen by
+    the owner: "Yes." (Translated from Chinese by Claude.) No reason recorded. When a paused run resumes, LangGraph runs
+    the paused tool's body again from its start (spike S4). That second run is not a retry by the dispatch path
+    (decision 15), provided that:
+    - a tool whose catch-up is not `run_again` does nothing with an effect before its `interrupt()`;
+    - each tool call runs as its own task, as create_agent and Deep Agents run them. A plain ToolNode given several
+      calls in one message runs a sibling call that had finished again on resume; `tool_node`'s docstring says so.
+    - Premises (AGENTS.md):
+      - Decision 15's "no second call after an error" still holds, on the owner's choice (no reason recorded): the
+        second run resumes a paused call; it does not follow an error.
+      - D17.1 still holds, on Claude's reasons, chosen by the owner (it reacts as soon as a job ends; AiiDA keeps the
+        record of every job): a subgraph submits in one node and pauses in the next for the same fact, and this
+        decision asks the same of a tool's body.
+      - D10's catch-up classes still hold, on the owner's reason and on the amendments Claude proposed, to which the
+        owner did not object: `run_again` is the catch-up of read-only tools, which have no effect to repeat, and
+        every other class keeps its effects after the pause.
 
 23. goldilocks-dft's records live in goldilocks-dft (2026-11-29). **This overturns D18.5's placement and D22's
     placement clause** (see Supersedes, above). The rename to goldilocks-dft, the carrying in of goldilocks-ml's code
