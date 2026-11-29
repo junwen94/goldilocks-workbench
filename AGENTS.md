@@ -89,6 +89,11 @@ check.
 - **Premises.** When a decision changes a fact, find the accepted decisions that rest on it, in their reason
   or in a premise their text states ("which run on shared network servers"). For each, the new record says
   whether it still holds, and on whose reason. Never carry such a decision over unchecked.
+  - Name the reason for every decision checked, those that still hold included: "D*n* still holds, on the
+    owner's reason (…)" or "…, on Claude's reasons (…)". A bare "D*n* holds" is not enough.
+  - Look beyond the decisions the change names. A new dependency or install step reaches how the forms are
+    installed and shipped (D20, D21); a feature brought forward reaches the hooks and milestones that still
+    say it waits.
 
 ## Pull requests (v4-process D11, D17)
 
