@@ -195,29 +195,40 @@ docs/developer/                        adding a tool or recipe, with a developer
 | goldilocks-agent | Deep Agents, planner, executor, watcher, AiiDA and MLIP modules, Post Analysis as calcfunctions over the shared functions (ada D11), skills, sandbox | goldilocks-workbench, deepagents, aiida-core 2.9 (pinned in PR 2, before S2; see below), aiida-quantumespresso, aiida-pseudo, aiida-mlip 0.3.0 (see below); later aiida-vasp, aiida-cp2k, aiida-castep, aiida-phonopy | goldilocks_chat, goldilocks_ada; goldilocks_core/goldilocks_dft (HTTP only) |
 | goldilocks-dft | not in this repository; own environment and process; returns plain data, including plugin-shaped tables; imports no AiiDA (owner's decision 5) | — | — |
 
-**aiida-core and aiida-mlip versions (PR 2, 2026-11-26)**
+**aiida-core and aiida-mlip versions (PR 2, 2026-11-26; aiida-mlip changed on 2026-11-29)**
 
 - **aiida-core 2.9.** The built-in ZeroMQ broker came with AiiDA 2.9 (D21.3; the facts under D20). On 2026-11-26 the
   owner kept SQLite with the ZeroMQ broker: "We use ZeroMQ + SQLite; base the decision on this." (Translated from
   Chinese by Claude.) No further reason recorded. The other way round, aiida-core 2.7 with aiida-mlip 0.5.0, would
   lose that broker. S2 tests the pinned version.
-- **aiida-mlip 0.3.0 from PyPI**, the newest release that installs with aiida-core 2.9 (checked 2026-11-26).
-  aiida-mlip 0.5.0 requires `aiida-core~=2.7.4`, and 0.4.1 requires aiida-workgraph 0.7, which requires aiida-core
-  below 2.8. D41's and D43's facts describe janus-core 0.9.9 and aiida-mlip 0.5.0; 0.3.0 brings instead:
-  - janus-core below 0.8 (0.7.6 in the lock);
-  - numpy below 2 for the whole workspace, chat included, because janus-core 0.7.6 and aiida-workgraph 0.5.3 both
-    require it;
-  - aiida-workgraph 0.5.3, which does not import with aiida-core 2.9.4 (its dependency aiida-pythonjob 0.2.5 imports
-    `get_stack_size`, which aiida-core 2.9.4 does not have), so aiida-mlip's `ht_workgraph` workflow cannot be used.
-    Its calculations and data types load; `packages/agent/tests/test_dependencies.py` checks that.
-- **Weighed and not taken: a git source** for aiida-mlip pinned to commit 0a7becb on its main branch. Main requires
-  `aiida-core~=2.8` since commit 3e10f0a (its `pyproject.toml` still says version 0.5.0), and 0a7becb resolves with
-  aiida-core 2.9.4, janus-core 0.9.9, aiida-workgraph 0.9.0 and numpy 2. It would remove the three costs above, at the
-  price of depending on unreleased code; it was not installed or imported. The owner chose 0.3.0 from PyPI on
-  2026-11-26; no reason recorded.
-- **Move up** when an aiida-mlip release supports aiida-core 2.9 (ddmms/goldilocks-workbench#2). The owner,
+- **aiida-mlip from its main branch, pinned to commit `0a7becb` (2026-10-26), until a release supports aiida-core 2.9;
+  then from PyPI again.** The owner, 2026-11-29: "Good, for now we use aiida-mlip's newest version, downloaded from its
+  address, and change back to PyPI once it is formally released. This differs from the decision made before; take
+  care." (Translated from Chinese by Claude.) It answered spike S7's finding that aiida-phonopy 1.8.0, which M21's
+  VASP phonons would use, does not install beside aiida-mlip 0.3.0 (janus-core 0.7.6 needs phonopy below 3;
+  `spikes/S6a-S9-desk-checks.md`, S7 item 8). No further reason recorded.
+  - **This replaces the owner's choice of 2026-11-26**: aiida-mlip 0.3.0 from PyPI, the newest release that installs
+    with aiida-core 2.9, with the same git source weighed and not taken (no reason recorded then). aiida-mlip's newest
+    release is still 0.5.0, which requires `aiida-core~=2.7.4`.
+  - **What changed in the lock** (2026-11-29): janus-core 0.9.9 (was 0.7.6), the version D41's facts describe;
+    aiida-workgraph 0.9.0 and aiida-pythonjob 0.5.2 (were 0.5.3 and 0.2.5); phonopy 4.11.0 (was 2.48.0); typer 0.27.3
+    (was 0.29.3). numpy stays at 1.26.4, though nothing in the lock requires below 2 any more.
+  - **What it brings.** aiida-mlip's calculations now include phonons (`mlip.ph`), and its workgraph workflow
+    (`aiida_mlip.workflows.ht_workgraph`) imports with aiida-core 2.9.4 once a profile exists, which 0.3.0's did not;
+    `packages/agent/tests/test_dependencies.py` checks both. aiida-phonopy 1.8.0 resolves beside it (S7).
+  - **Its cost**: unreleased code, and a git source that binds only this workspace. A built goldilocks-agent wheel would
+    ask PyPI for aiida-mlip, so the move back to PyPI comes before any release (the owner's instruction).
+  - **Premises** (AGENTS.md). S5 tested aiida-mlip 0.3.0 with janus-core 0.7.6. Its findings tied to those versions
+    no longer describe the workspace: janus-core 0.9.9 refusing 0.3.0's command line, janus-core 0.7.6 failing with
+    typer 0.29, and numpy below 2. Its other findings (the job's `PYTHONPATH`, MPS and float32 checkpoints, a
+    relaxation out of steps exiting 0, other failures exiting 305, one structure per CalcJob, failures reused by the
+    cache) were measured on 0.3.0; M11 rechecks them on the version pinned then, and until then the D41 row keeps them
+    as S5's measurements. S5's offline test that read 0.3.0's installed source now checks only S5's own command line.
+    D41 and D43 hold; D43's known cost ("what it lacks, such as phonons, waits for it") is met on main, and whether
+    MLIP phonons enter the first version ("Not in the first version") is the owner's to decide. D21.3 holds.
+- **Move to PyPI** when an aiida-mlip release supports aiida-core 2.9 (ddmms/goldilocks-workbench#2). The owner,
   2026-11-26: "Remember to open an issue: upgrade aiida-mlip later, because we want to use ZeroMQ." (Translated from
-  Chinese by Claude.) S5 tests the version pinned then.
+  Chinese by Claude.) S5 tested 0.3.0; M11 tests the version pinned then.
 
 **Tool modules in the first version (D6, D10, D12; ada D5, D6, D11)**
 
@@ -875,7 +886,7 @@ Data fields and interface shapes only; anything needing new UI, a new parser, a 
 | D32 rule 6 leak check in CI | salted hashes of the reference picks and key values as a repository secret managed by the owner; CI fails on a match; full check run privately by the owner | no |
 | D33.1 continue or retry | cut off in a conversation model call or tool: the user is offered a retry; in `start_run`: reconcile using the derived ID; executor in a "run again" or "skip if done" node: continue; in a submit node: rerun with the key; in a router call: continue, or wait out an outage; unclear: "needs check"; found from checkpoints' pending next nodes | no |
 | D39 caching pitfalls | version in the Code's `prepend_text`, one Code per version; "reused from" on cards and in the record; retries after environmental failures turn caching off for themselves; S2 lists invalidating exit codes | no |
-| D41 MACE per platform | CPU float64 default on macOS; MPS float32 only if S5 shows agreement within the check tolerances (S5 measured the differences, but M11's check tolerances do not exist yet, so this stays open; MPS also needs a float32 copy of the checkpoint); CPU wheels in the container (S5: PyTorch's CPU index); isolated janus environment if S5 allows (S5: it works if the Code clears `PYTHONPATH`); weights checksummed at first launch (S5: the downloaded checkpoints can be; a float32 copy made on the user's machine is the same file each time on one platform, so its digest would be pinned per platform) (`spikes/S5-aiida-mlip-mace.md`) | no |
+| D41 MACE per platform | CPU float64 default on macOS; MPS float32 only if S5 shows agreement within the check tolerances (S5 measured the differences, but M11's check tolerances do not exist yet, so this stays open; MPS also needs a float32 copy of the checkpoint); CPU wheels in the container (S5: PyTorch's CPU index); isolated janus environment if S5 allows (S5: it works if the Code clears `PYTHONPATH`); weights checksummed at first launch (S5: the downloaded checkpoints can be; a float32 copy made on the user's machine is the same file each time on one platform, so its digest would be pinned per platform) (`spikes/S5-aiida-mlip-mace.md`). S5 measured aiida-mlip 0.3.0 with janus-core 0.7.6; since 2026-11-29 aiida-mlip comes from its main branch with janus-core 0.9.9, and M11 rechecks these facts on the version pinned then ("aiida-core and aiida-mlip versions") | no |
 | D43 how checks are written | check kinds in code, tested, with ID and version, reading AiiDA data only; thresholds as registry data with units and sources; outcomes passed, failed, not checked, insufficient data, check error (the last three of failed/insufficient/error block the step); derived values from calcfunctions | no |
 | D52 tolerances | a site collapsed if \|m\| < max(0.1 µB, 0.1·\|m₀\|); flipped if its sign differs after one allowed global flip; "kept" if none collapsed or flipped; an ending matching another ordering is named but still left out; "not checked" when the plugin gives no per-site moments; rule and values recorded with each check; S6a/S6b calibrate | no (category 1 PR) |
 | D53 polar detection and VASP hand-over | goldilocks-dft's rule decides (dependency 15); Workbench proposal: a gap, at least two elements, largest \|Z*\| > 0.1 e; VASP: a calcfunction builds aiida-phonopy's NAC parameters (units, cell frame, atom order, neutrality sum rule, symmetrised), tested against QE's LO-TO splitting on the same structure as a difference | threshold: in D18's record |
@@ -884,7 +895,7 @@ Data fields and interface shapes only; anything needing new UI, a new parser, a 
 | Resuming a composed plan | one fixed interpreter graph reading the hash-checked plan from its state | no |
 | Key at job creation | reserved prefix in `metadata.label`, set at node creation, on the work chain only; extras cannot be set at creation, and the label stays editable afterwards (S3, `spikes/S3-submission-key.md`) | no |
 | ZeroMQ broadcasts | S2, before M5 and M8 | no |
-| aiida-core and aiida-mlip versions | aiida-core 2.9 for SQLite with the ZeroMQ broker; aiida-mlip 0.3.0 from PyPI until a release supports aiida-core 2.9; a git source weighed and not taken ("aiida-core and aiida-mlip versions", under "Files that change") | decided (owner, 2026-11-26) |
+| aiida-core and aiida-mlip versions | aiida-core 2.9 for SQLite with the ZeroMQ broker; aiida-mlip from its main branch at commit `0a7becb` until a release supports aiida-core 2.9, then from PyPI again, replacing the 2026-11-26 choice of 0.3.0 from PyPI ("aiida-core and aiida-mlip versions", under "Files that change") | decided (owner, 2026-11-26; aiida-mlip changed by the owner on 2026-11-29) |
 | LangSmith data | an EU-region organisation; the owner holds the key; public tasks fully traced; private datasets carry inputs only, evaluators run locally, traces hide inputs and outputs; arm 4 runs private tasks only with a provider the owner approves | yes |
 | D7 comparison with private data | evaluators run locally from ddmms/goldilocks; the public repository has the schema, runner and hashed leak check | no |
 | Reading CatMaster's code | done in code-review memo 01; each PR re-reads the cited files, design only | no |
