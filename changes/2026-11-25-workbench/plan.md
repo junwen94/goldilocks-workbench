@@ -221,6 +221,16 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
       - M3's "typed operation union" (Structure Builder) still holds, on Claude's resolution in this plan: the
         operations become a union discriminated by a label field. D15 names the operations, not their schema, so it is
         not touched.
+19. A registry tool's arguments: the Pydantic model defines and checks them; LangChain gets their JSON schema
+    (2026-11-29). Proposed by Claude in the conversation, chosen by the owner, who answered Claude's explanation with
+    "ok" (the owner's word, in English; Claude reads it as agreement). No reason recorded. A registry tool is a
+    LangChain tool whose `args_schema` is its input model's JSON schema as a dict, and the dispatch path checks the
+    arguments with the input model (`check_arguments`), so LangChain neither validates first, in its lax mode, nor
+    answers a slip in its own words.
+    - Premises (AGENTS.md):
+      - D10 still holds, on the owner's reason and on the amendments Claude proposed, to which the owner did not
+        object: tools are Python, LangChain tools with Pydantic arguments, and there are no pure-JSON tool descriptors,
+        since the JSON schema is generated from the model, never written by hand.
 
 **Not in the first version**
 - Adaptive selection and streaming funnels (D8).

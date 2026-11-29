@@ -45,10 +45,10 @@ uv sync --locked --all-packages: ok
 ruff check: ok
 ruff format --check: ok
 mypy (strict): ok
-pytest: ok (582 passed)
+pytest: ok (621 passed)
 
 == import boundary (tools/checks/import_boundary.py)
-import-boundary: ok (25 files)
+import-boundary: ok (28 files)
 
 == light-form environments (tools/checks/light_env.py)
 uv sync --package goldilocks-chat: ok
