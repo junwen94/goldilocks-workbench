@@ -13,7 +13,8 @@ the ToolCall (``tools/base.py:1023, 1151, 1353-1388``), and keeps it in a contex
 model names ``tool_call_id``, ``config``, ``run_manager`` or ``callbacks`` is refused as unknown; ``self`` is
 positional-only, so an argument named ``self`` is refused as unknown too, instead of raising a ``TypeError``. The
 answer is a ToolMessage the dispatch path builds itself, with the call's ID, the tool's name and ``status="error"``
-for every envelope.
+for every envelope. The answer fits the tool's output cap; a result the cap cut is kept in the store the tools were
+made with (``dispatch.caps``, ``dispatch.store``).
 
 The guard (``guard_tool_call``, ``aguard_tool_call``) wraps a tool node's calls: it answers a call to a tool the node
 does not have with the envelope and the closest name, instead of the node's own text, and turns an exception from a
@@ -39,6 +40,7 @@ from langgraph.types import Command
 
 from goldilocks_workbench.contracts.errors import ErrorEnvelope
 from goldilocks_workbench.dispatch.call import Outcome, adispatch, dispatch, envelope_content, failure, unknown_tool
+from goldilocks_workbench.dispatch.store import ResultStore
 from goldilocks_workbench.registry.spec import ToolContext, ToolSpec
 
 if TYPE_CHECKING:
@@ -56,9 +58,12 @@ class RegistryTool(BaseTool):
     """A registry entry as a LangChain tool whose every call takes the dispatch path."""
 
     spec: ToolSpec
+    store: ResultStore
 
-    def __init__(self, spec: ToolSpec) -> None:
-        super().__init__(name=spec.model_name, description=spec.summary, args_schema=spec.input_schema, spec=spec)
+    def __init__(self, spec: ToolSpec, store: ResultStore) -> None:
+        super().__init__(
+            name=spec.model_name, description=spec.summary, args_schema=spec.input_schema, spec=spec, store=store
+        )
 
     def run(self, *args: Any, **kwargs: Any) -> Any:
         token = _CALL_ID.set(kwargs.get("tool_call_id"))
@@ -76,11 +81,13 @@ class RegistryTool(BaseTool):
 
     def _run(self, /, **arguments: Any) -> ToolMessage | str:
         call_id = _CALL_ID.get()
-        return self._answer(dispatch(self.spec, arguments, ToolContext(tool_call_id=call_id or "")), call_id)
+        context = ToolContext(tool_call_id=call_id or "")
+        return self._answer(dispatch(self.spec, arguments, context, store=self.store), call_id)
 
     async def _arun(self, /, **arguments: Any) -> ToolMessage | str:
         call_id = _CALL_ID.get()
-        return self._answer(await adispatch(self.spec, arguments, ToolContext(tool_call_id=call_id or "")), call_id)
+        context = ToolContext(tool_call_id=call_id or "")
+        return self._answer(await adispatch(self.spec, arguments, context, store=self.store), call_id)
 
     def _answer(self, outcome: Outcome, call_id: str | None) -> ToolMessage | str:
         if call_id is None:
@@ -89,9 +96,10 @@ class RegistryTool(BaseTool):
         return ToolMessage(content=outcome.content, tool_call_id=call_id, name=self.name, status=status)
 
 
-def langchain_tools(registry: Registry) -> list[RegistryTool]:
-    """The registry's tools as LangChain tools, to bind to a model and run in a tool node."""
-    return [RegistryTool(tool) for tool in registry.tools]
+def langchain_tools(registry: Registry, store: ResultStore) -> list[RegistryTool]:
+    """The registry's tools as LangChain tools, to bind to a model and run in a tool node; ``store`` keeps the results
+    their caps cut."""
+    return [RegistryTool(tool, store) for tool in registry.tools]
 
 
 def guards(
@@ -119,12 +127,12 @@ def guards(
     return guard_tool_call, aguard_tool_call
 
 
-def tool_node(registry: Registry) -> ToolNode:
+def tool_node(registry: Registry, store: ResultStore) -> ToolNode:
     """A tool node running the registry's tools behind the guards. It runs all calls of one message in one task, so
     on resume a sibling call that had finished runs again; create_agent and Deep Agents send each call as its own
     task (research for this PR, langgraph-prebuilt 1.1.3), and a runner with side-effecting tools must too (plan,
     owner's decision 21)."""
-    tools = langchain_tools(registry)
+    tools = langchain_tools(registry, store)
     sync_guard, async_guard = guards(tool.name for tool in tools)
     return ToolNode(tools, wrap_tool_call=sync_guard, awrap_tool_call=async_guard)
 
