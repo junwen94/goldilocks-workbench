@@ -333,9 +333,10 @@ docs/developer/                        adding a tool or recipe, with a developer
     - The plan's "Release channel" item (our wheels to PyPI; the app follows the release lock), a resolution of
       Claude's whose names the owner is still to confirm, still holds: the wheels still go to PyPI, but while the
       source stands they install only through the release lock (above; Claude's reading).
-- **Move to PyPI** when an aiida-mlip release supports aiida-core 2.9 (ddmms/goldilocks-workbench#2). The owner,
-  2026-11-26: "Remember to open an issue: upgrade aiida-mlip later, because we want to use ZeroMQ." (Translated from
-  Chinese by Claude.) S5 tested 0.3.0; M11 tests the version pinned then.
+- **Move to PyPI** when an aiida-mlip release supports aiida-core 2.9 (junwen94/goldilocks-workbench#19, which
+  replaces ddmms/goldilocks-workbench#2). The owner, 2026-11-26: "Remember to open an issue: upgrade aiida-mlip
+  later, because we want to use ZeroMQ." (Translated from Chinese by Claude.) S5 tested 0.3.0; M11 tests the version
+  pinned then.
 
 **Tool modules in the first version (D6, D10, D12; ada D5, D6, D11)**
 
