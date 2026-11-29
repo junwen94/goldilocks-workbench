@@ -162,9 +162,12 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
       - S5 ran no phonons; M11 tests them on the version pinned then.
 15. M1's open points (2026-11-29). Proposed by Claude on #28, #29 and in the conversation, chosen by the owner: "I
     agree with your suggestions." (Translated from Chinese by Claude.) No reason recorded.
-    - Side-effect classes (#28): writing the app's own state (`writes_local`: a draft, a file in the task's folder)
-      needs no approval. A DFT job on the user's own machine (D47) declares `submits_to_cluster` and goes through
-      D25's plan approval like an HPC job; owner's decision 7 frees only local MLIP jobs.
+    - Side-effect classes (#28): writing a draft or a file in the task's folder (`writes_local`) needs no approval.
+      The class covers only those, as #28's question named them. Installing a skill or adding a skill source (D5),
+      keeping a skill draft as a custom skill or submitting it (D44), and changing the user's memory or settings
+      (D51) are the user's actions, not `writes_local` (Claude's reading of the question, written after the review
+      of #28). A DFT job on the user's own machine (D47) declares `submits_to_cluster` and goes through D25's plan
+      approval like an HPC job; owner's decision 7 frees only local MLIP jobs.
     - Results (#29): every result number whose unit is not `1` is a Value with an evidence kind (hook 7); plain
       numbers are left to counts, indices and ratios.
     - D27 (M1's catalogue): the catalogue is built as D27 decides. Whether to revisit D27 on S1b's finding that its
@@ -179,10 +182,16 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
     - Premises (AGENTS.md):
       - D10 still holds, on the owner's reason ("I want a tool, where needed, to have its own GUI inside this app")
         and on the amendments Claude proposed, to which the owner did not object. Its approval rule named no class for
-        writing the app's own state, and this item names one; a tool with no declared class still needs approval.
+        writing drafts and files in the task's folder, and this item names one; a tool with no declared class still
+        needs approval.
       - D25 still holds, on Claude's reasons, chosen by the owner: a local DFT job joins the HPC jobs it approves once
         per plan, within its caps. D25.5's "no confirmation of intent" is why `writes_local` asks nothing (Claude's
         reading).
+      - D5, D44 and D51 still hold, since `writes_local` leaves out the changes they keep for the user. D5 holds on the
+        owner's call: "C. Skills must be provided by us or by the user." (Translated from Chinese by Claude.) No
+        reason recorded. D44 and D51 hold on Claude's reasons, chosen by the owner: changes that applied by themselves
+        would make the agent's behaviour drift between runs (D44); limited to preferences the user can see and edit,
+        memory cannot quietly steer scientific choices (D51).
       - D27 still holds, on Claude's reasons, chosen by the owner, until M6's PR answers S1b's finding.
       - D11 still holds, on Claude's reasons, chosen by the owner: the size budgets are checked in CI with the target
         model's tokenizer; only the run-time count of the output cap is an estimate.

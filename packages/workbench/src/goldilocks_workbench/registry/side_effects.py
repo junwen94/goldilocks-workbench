@@ -9,13 +9,15 @@ Owner's decision 7: "Local MLIP calculations through aiida-mlip need no approval
 the plan card's caps (jobs, wall time), and going beyond a cap asks, as D25 does for HPC jobs."
 
 D10 names classes both by catch-up and by approval. Claude's design: a tool declares one of the seven classes
-below, and ``POLICIES`` maps each to both. Owner's decision 15 (plan): ``writes_local`` needs no approval, and a DFT
-job on the user's own machine (D47) declares ``submits_to_cluster``, so it goes through D25's plan approval.
+below, and ``POLICIES`` maps each to both. Owner's decision 15 (plan): ``writes_local`` needs no approval and covers
+only a draft or a file in the task's folder, and a DFT job on the user's own machine (D47) declares
+``submits_to_cluster``, so it goes through D25's plan approval.
 
 Design references, re-implemented: MatOS's side-effect classes and replay strategies
 (``src/matos/workflows/nodeLifecycle.ts:695-815`` @a50fd76, design only); aiida-agents' declared write access,
-whose default lets an undeclared writer through ungated (``src/aiida_agents/plugins/spec.py:67-89`` @28314e7), so
-here the default is the strictest class.
+whose default lets an undeclared writer through ungated (``src/aiida_agents/plugins/spec.py:67-89`` @28314e7). Here
+a tool that declares no class is meant to get the strictest, ``UNDECLARED``. This module only defines the classes;
+the registry entry that holds a tool's class applies that default.
 """
 
 from __future__ import annotations
@@ -33,7 +35,9 @@ class SideEffect(StrEnum):
     READ_ONLY = "read_only"
     """Reads or computes and changes nothing, outside services included (D50)."""
     WRITES_LOCAL = "writes_local"
-    """Changes the app's own state, such as a draft or a file in the task's folder."""
+    """Writes a draft or a file in the task's folder, and nothing else (owner's decision 15). Installing a skill or
+    adding a skill source (D5), keeping a skill draft as a custom skill or submitting it (D44), and changing the
+    user's memory or settings (D51) are the user's actions, never this class."""
     SANDBOX = "sandbox"
     """Runs code inside the sandbox (D29, D35). The light forms offer none (D35, ada D10)."""
     SUBMITS_LOCAL_MLIP_JOB = "submits_local_mlip_job"
