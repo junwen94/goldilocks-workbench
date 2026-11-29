@@ -1,10 +1,14 @@
 """Values with their unit and evidence (plan, M1; hook 7), and the marker that declares a field's unit (D10).
 
-Every number a tool returns carries its unit (D10). A field that holds a plain number declares its unit with
-``Unit``, which puts it in the JSON schema that the model and the plan checks read. A field that holds ``Value``
-records, alone or in a list, tuple, set or dict, declares the unit they must be in, and a value in any other unit
-is refused: nothing converts between units (D10). The unit of a count, an index or a ratio is ``DIMENSIONLESS``.
-Units are compared as exact strings, so a symbol is printable ASCII with no spaces, giving each unit one spelling.
+Every number a tool returns carries its unit (D10). In a result, a number whose unit is not ``DIMENSIONLESS`` is a
+``Value`` with its evidence (plan, owner's decision 15). Plain numbers are left to counts, indices and ratios, whose
+unit is ``DIMENSIONLESS``, to operational quantities such as a job's wall time, whose ``Unit`` says so (owner's
+decision 16), and to a tool's arguments. A field declares its unit with ``Unit``, which puts it in the
+JSON schema that the model and the plan checks read. A field that holds ``Value`` or ``Uncertainty`` records, alone
+or in a list, tuple, set or dict, declares the unit they must be in, and a record in any other unit is refused:
+nothing converts between units (D10). Units are compared as exact strings. A symbol is 1 to 32 printable ASCII
+characters with no spaces; nothing else about its spelling is checked, so ``eV`` and ``ev`` are two units, and a
+value in one is refused where the other is declared.
 
 A missing value is a ``Value`` whose evidence is ``missing`` and whose number is None, never zero (plan, M1).
 
@@ -106,8 +110,9 @@ class Value(BaseModel):
 
 
 def _units_of(item: object) -> list[str]:
-    """The units of the Values in an item: the item itself, or those in a list, tuple, set or dict of them."""
-    if isinstance(item, Value):
+    """The units of the records that hold their own unit (``Value``, ``Uncertainty``) in an item: the item itself, or
+    those in a list, tuple, set or dict of them. A Value's uncertainty is already in the Value's unit."""
+    if isinstance(item, Value | Uncertainty):
         return [item.unit]
     if isinstance(item, list | tuple | set | frozenset):
         return [unit for element in item for unit in _units_of(element)]
@@ -118,7 +123,8 @@ def _units_of(item: object) -> list[str]:
 
 @dataclass(frozen=True, slots=True)
 class Unit:
-    """Declares a field's unit: ``Annotated[float, Unit("Ry")]`` or ``Annotated[Value, Unit("eV")]``.
+    """Declares a field's unit: ``Annotated[Value, Unit("eV")]`` in a result, ``Annotated[float, Unit("Ry")]`` in a
+    tool's arguments, ``Annotated[int, Unit(DIMENSIONLESS)]`` for a count, an index or a ratio anywhere.
 
     ``operational=True`` marks a quantity about running the work rather than about the material, such as a job's wall
     time, core-hours or memory: no evidence kind fits it, so a result may hold it as a plain number with its unit
