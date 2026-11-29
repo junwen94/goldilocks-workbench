@@ -58,6 +58,10 @@ if need uv && run "uv lock --check" uvr lock --check && run "uv sync --locked --
   step "import boundary (tools/checks/import_boundary.py)"
   uvr run --no-sync python tools/checks/import_boundary.py "$root" || fail=1
 
+  step "budgets (tools/checks/budgets.py)"
+  # Fetches qwen3.8 27B's tokenizer once into ~/.cache/goldilocks, checked by its sha256 (owner's decision 15).
+  uvr run --no-sync python tools/checks/budgets.py "$root" || fail=1
+
   step "light-form environments (tools/checks/light_env.py)"
   # A fresh environment per light form, with its package and dependencies only, as the website and an Ada VM
   # install it (ada D8).

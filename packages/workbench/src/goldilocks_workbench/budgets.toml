@@ -1,0 +1,34 @@
+# Size budgets for prompts, skills and tool results (plan, M1; D10, D11; the values from the plan's "Spec items
+# resolved here", rows D10 and D11). Token counts are of qwen3.8 27B's tokenizer on raw text, with no chat template
+# (tools/checks/budgets.py pins it). A value marked "measured" is one spike S1a or S1b supports
+# (changes/2026-11-25-workbench/spikes/S1b-qwen-routing.md); "the plan's, untested" marks one S1 did not measure.
+# This file ships inside the package so that every install reads the same values at run time (owner's decision 22).
+
+[context]
+num_ctx = 32768             # measured by S1a and S1b
+reply_reserve = 4096        # measured by S1b: the longest reply was 372 tokens
+
+[prompts]
+system = 1500               # measured by S1b: the predecessor's is 413
+catalogue = 1200            # measured by S1b up to an 81-line, 1,221-token catalogue; longer needs a new measurement
+catalogue_line = 40         # the plan's, untested; S1b's catalogue lines ran 15 to 17 tokens
+step_two = 4000             # measured by S1a and S1b
+router = 3000               # the plan's, untested
+verbatim_history = 12000    # measured by S1a and S1b; then code-written summaries
+
+[skills]
+descriptions_total = 1500   # the plan's, untested
+description = 60            # the plan's, untested
+official_body = 2000        # the plan's, untested
+third_party_body_refused_over = 4000  # the plan's, untested; refused at load (M12)
+
+[tool_results]
+output_cap = 1200           # D10; kept by S1b for the history budget; counted at run time by the estimate (decision 22)
+
+[checkpoint]
+bytes_per_step = 16384      # D9.12: 16 KB per step; the plan's, untested; its test is M7's
+
+[light_agent]
+# "chat keeps 6 calls a turn" (D11); the light agent factory applies it to chat and Ada (ada plan, A1). The plan's,
+# untested; the predecessor's web profile had 6 (stfc/goldilocks-agent src/goldilocks_agent/agent_profile.py@ea757c7).
+tool_calls_per_turn = 6

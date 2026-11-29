@@ -136,7 +136,13 @@ def failure(kind: str, message: str) -> ErrorEnvelope:
 
 
 def envelope_content(envelope: ErrorEnvelope) -> str:
+    """The JSON the model gets for an error."""
     return json.dumps(envelope.to_message(), ensure_ascii=False, separators=(",", ":"))
+
+
+def result_content(data: Any) -> str:
+    """The JSON the model gets for a result: compact, non-ASCII as it is, refusing numbers that are not finite."""
+    return json.dumps({"result": data}, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
 class Dispatcher:
@@ -214,12 +220,7 @@ def _finish(tool: ToolSpec, answer: object) -> Outcome:
             answer.model_dump(warnings=False, exclude_computed_fields=True) if isinstance(answer, BaseModel) else answer
         )
         result = tool.return_model.model_validate(data, by_alias=True, by_name=True)
-        content = json.dumps(
-            {"result": result.model_dump(mode="json", by_alias=True)},
-            ensure_ascii=False,
-            separators=(",", ":"),
-            allow_nan=False,
-        )
+        content = result_content(result.model_dump(mode="json", by_alias=True))
     except Exception as error:
         _pass_through(error)
         LOG.warning("tool %s returned a result that does not fit its return model (%s)", tool.id, type(error).__name__)

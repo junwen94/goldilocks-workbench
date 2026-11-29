@@ -280,6 +280,28 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
       - D10's catch-up classes still hold, on the owner's reason and on the amendments Claude proposed, to which the
         owner did not object: `run_again` is the catch-up of read-only tools, which have no effect to repeat, and
         every other class keeps its effects after the pause.
+22. Budgets at run time (2026-11-29). Proposed by Claude on #32, chosen by the owner, who answered its question g
+    with "budgets.toml inside the package is fine" and its question h with "Keep it." (Translated from Chinese by
+    Claude.) No reason of the owner's recorded.
+    - `budgets.toml` ships inside the shared package (`packages/workbench/src/goldilocks_workbench/budgets.toml`), not
+      at the repository root, and the forms read it at run time through `importlib.resources`. Claude's reason, chosen
+      by the owner: a file at the root reaches neither the wheel nor the container image nor the app's installed
+      backend. The layout below and REVIEW.md's category-4 path (`**/budgets.toml`) follow it.
+    - The output cap stays 1,200 (D10) and is counted at run time by the conservative estimate (decision 15): a
+      text-heavy result gets about 420 of the tokenizer's tokens under it, an array of numbers the full 1,200. The
+      question said about 500; measured afterwards, the estimate runs 2.8 times the tokenizer on the predecessor's DFT
+      settings explanation (`spikes/S1/predecessor/fixtures/explain.json`) and 1.6 to 1.7 times on its structure and
+      inspection results. Claude's reason, chosen by the owner: S1b kept the cap for the history budget, not for
+      accuracy, and a count that is never low keeps that budget safe.
+    - Premises (AGENTS.md):
+      - D10 still holds, on the owner's reason and on the amendments Claude proposed, to which the owner did not
+        object: the cap is still 1,200 tokens, and no result goes over it, since the estimate never counts fewer
+        tokens than the tokenizer on the check's corpus.
+      - D11 still holds, on Claude's reasons, chosen by the owner: CI checks the budgets with the target model's
+        tokenizer.
+      - Decision 15's token counts still hold, on the owner's choice (no reason recorded).
+      - D20 and D21 still hold, on the owner's call (D20) and on Claude's reasons, chosen by the owner (D21): the wheel
+        gains one small TOML file, and nothing is installed or shipped differently.
 
 23. goldilocks-dft's records live in goldilocks-dft (2026-11-29). **This overturns D18.5's placement and D22's
     placement clause** (see Supersedes, above). The rename to goldilocks-dft, the carrying in of goldilocks-ml's code
@@ -409,7 +431,6 @@ LICENSE  NOTICE  AGENTS.md  REVIEW.md  README.md
 changes/2026-11-25-workbench/plan.md
 changes/2026-11-25-workbench/spikes/S1a-qwen-mechanics.md … S6a-S9-desk-checks.md   written spike results
 pyproject.toml  uv.lock                uv workspace root (members packages/*), ruff, mypy, pytest
-budgets.toml                           D10 output caps, D11 size budgets
 tools/check.sh                         the single check (v4-process D22)
 tools/lint-records.sh                  records lint, ported from ddmms/goldilocks; lint-records-fixtures/ test it
 tools/checks/                          import_boundary.py, light_env.py (chat and Ada), no_shell.py (ada plan, A4),
@@ -420,6 +441,7 @@ tools/checks/                          import_boundary.py, light_env.py (chat an
 .github/workflows/                     check.yml (Linux, macOS), review-comment.yml, images.yml, desktop.yml (manual),
                                        weekly-live.yml (D10 live sweep; never gates), dependabot.yml
 packages/workbench/src/goldilocks_workbench/      shared part (D1)
+  budgets.toml                         D10 output caps, D11 size budgets; inside the package so every install reads it
   contracts/  registry/  dispatch/  models/  server/  store/  dft_client/
   light_agent/                         the light agent factory for chat and Ada (ada D3)
   post_analysis/                       Post Analysis functions and the QE reader (ada D11)
@@ -565,7 +587,7 @@ convergence-study practice (task 4); literature queries (D49); units and convent
   schema, the D31 format, the task-package format; category 3 (security and deployment) `**/server/security.py`,
   `**/server/pauses.py`, `packages/agent/**/{sandbox,executor/caps.py,aiida/profile.py}`, `**/config.py`,
   `deploy/**`, `desktop/**`, `.github/workflows/**`, dependency declarations; category 4 `AGENTS.md`, `REVIEW.md`,
-  `tools/**`, `budgets.toml`, `changes/**`, `docs/developer/skills/**`; category 5 `**/store/**`,
+  `tools/**`, `**/budgets.toml`, `changes/**`, `docs/developer/skills/**`; category 5 `**/store/**`,
   `packages/chat/**/retention.py`, `packages/agent/**/memory.py`, task-folder and record writing and deletion,
   AiiDA profile creation and migration.
 

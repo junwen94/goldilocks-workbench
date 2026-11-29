@@ -25,6 +25,7 @@ dev = [
     { name = "mypy", specifier = "~=2.4.1" },
     { name = "pytest", specifier = "~=9.2.0" },
     { name = "ruff", specifier = "~=0.17.6" },
+    { name = "tokenizers", specifier = "~=0.23.3" },
     { name = "uvicorn", specifier = "~=0.54.0" },
 ]
 
