@@ -16,6 +16,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -213,8 +214,7 @@ def recorded_sha256(copy: Path) -> str | None:
 
 def check_copy(path: Path) -> str:
     """Returns the sha256 of a float32 copy, or refuses (Refused) unless it is the one recorded when float32_copy made
-    it. A copy cannot be pinned, since two copies of one checkpoint differ; the record ties it to the run that made it
-    from a pinned original."""
+    it from a pinned original. S5 pins no copy: a copy's bytes differ between macOS and Linux (result, item 4)."""
     recorded = recorded_sha256(path)
     if recorded is None or not path.is_file():
         raise Refused(f"{path} or the record of its sha256 does not exist")
@@ -257,16 +257,24 @@ def fetch_weights(name: str, folder: Path) -> dict[str, Any]:
     }
 
 
+def archive_root(path: Path) -> str:
+    """The folder that holds a torch archive's records, read from the zip's directory; nothing is unpickled."""
+    with zipfile.ZipFile(path) as archive:
+        return archive.namelist()[0].split("/", 1)[0]
+
+
 def float32_copy(env_dir: Path, name: str, source: Path, target: Path) -> dict[str, Any]:
     """Writes the float32 copy that MPS needs (s5_float32.py) twice, from checkpoint `name` at `source` once it is
     checked against its pin, and records whether the two files are identical, which decides whether a digest can be
-    pinned for the copy as well as for the original. The first becomes `target`, and its sha256 is recorded beside it
-    (digest_file) for check_copy."""
+    pinned for the copy as well as for the original. torch.save puts an archive's records under a folder named after
+    the file, so both attempts are written under `target`'s name, in two folders. The first becomes `target`, and its
+    sha256 is recorded beside it (digest_file) for check_copy."""
     check_pinned(source, name)
     python = str(janus_paths(env_dir)["python"])
     runs: list[dict[str, Any]] = []
     for attempt in (1, 2):
-        path = target.with_name(f"{target.stem}-{attempt}{target.suffix}")
+        path = target.parent / f"float32-{attempt}" / target.name
+        path.parent.mkdir(parents=True, exist_ok=True)
         done = subprocess.run(
             [python, str(HERE / "s5_float32.py"), str(source), str(path)], capture_output=True, text=True
         )
@@ -278,6 +286,7 @@ def float32_copy(env_dir: Path, name: str, source: Path, target: Path) -> dict[s
                 "sha256": sha256(path),
                 "bytes": path.stat().st_size,
                 "dtypes": done.stdout.strip().splitlines()[-1],
+                "archive_root": archive_root(path),
             }
         )
     shutil.copy2(Path(runs[0]["path"]), target)
@@ -289,6 +298,7 @@ def float32_copy(env_dir: Path, name: str, source: Path, target: Path) -> dict[s
         "identical": runs[0]["sha256"] == runs[1]["sha256"],
         "bytes": runs[0]["bytes"],
         "dtypes": runs[0]["dtypes"],
+        "archive_root": runs[0]["archive_root"],
     }
 
 

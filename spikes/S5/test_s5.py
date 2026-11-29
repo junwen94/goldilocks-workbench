@@ -12,6 +12,7 @@ import platform
 import subprocess
 import sys
 import urllib.request
+import zipfile
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
@@ -402,6 +403,23 @@ def test_a_copy_is_refused_unless_it_is_the_one_recorded(tmp_path: Path) -> None
     copy.write_bytes(b"another file")
     with pytest.raises(e.Refused, match=r"not the .* recorded"):
         e.check_copy(copy)
+
+
+def test_both_float32_copies_have_the_same_file_name(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """torch.save names an archive's folder after the file, so two copies under different names always differ."""
+    pin(monkeypatch, "fake", GOOD)
+    (tmp_path / "fake.model").write_bytes(GOOD)
+
+    def save(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        target = Path(args[-1])
+        with zipfile.ZipFile(target, "w") as archive:  # what torch.save writes, in miniature
+            archive.writestr(f"{target.stem}/data.pkl", b"float32 weights")
+        return subprocess.CompletedProcess(args, 0, stdout="{'after': ['torch.float32']}\n", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", save)
+    copy = e.float32_copy(tmp_path / "env", "fake", tmp_path / "fake.model", tmp_path / "fake-float32.model")
+    assert copy["ok"] and copy["identical"] and copy["archive_root"] == "fake-float32"
+    assert e.check_copy(tmp_path / "fake-float32.model") == copy["sha256"][0]
 
 
 def test_no_step_loads_a_checkpoint_that_is_not_the_pinned_file(
