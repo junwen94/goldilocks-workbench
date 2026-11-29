@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import replace
+from decimal import Decimal
 from enum import IntEnum, StrEnum
 from typing import Annotated, Any, Literal
 
@@ -257,6 +258,7 @@ Element = Annotated[str, StringConstraints(pattern=r"^[A-Z][a-z]?$")]
         (Annotated[Cat | Dog, Field(discriminator="kind")], "result field x.weight is a number with no unit"),
         (Value, "result field x is a Value with no unit"),
         (list[Value], "result field x[] is a Value with no unit"),
+        (Decimal, "result field x is a number with no unit"),
     ],
 )
 def test_a_number_or_value_without_a_unit_is_refused(field_type: Any, expected: str) -> None:
@@ -268,6 +270,7 @@ def test_a_number_or_value_without_a_unit_is_refused(field_type: Any, expected: 
     "field_type",
     [
         Annotated[float, Unit(DIMENSIONLESS)],
+        Annotated[Decimal, Unit(DIMENSIONLESS)],
         Annotated[Value, Unit("eV")],
         Annotated[Value, Unit("eV")] | None,
         Annotated[list[Value], Unit("eV")],
@@ -288,6 +291,7 @@ def test_declared_units_texts_booleans_and_recursive_models_pass(field_type: Any
         (Annotated[float, Unit("Ry")], "x", "Ry"),
         (Annotated[list[float], Unit("eV")], "x[]", "eV"),
         (Annotated[dict[Element, float], Unit("uB")], "x[]", "uB"),
+        (Annotated[Decimal, Unit("eV")], "x", "eV"),
     ],
 )
 def test_a_result_number_with_a_unit_other_than_1_must_be_a_value(field_type: Any, path: str, unit: str) -> None:
@@ -308,8 +312,24 @@ def test_an_operational_result_may_stay_a_plain_number_with_its_unit(field_type:
     assert schema_problems_of(field_type) == ()
 
 
-def test_an_operational_number_still_needs_a_unit() -> None:
-    assert has(schema_problems_of(dict[str, float]), "result field x[] is a number with no unit")
+class Job(BaseModel):
+    model_config = FORBID
+    energy: float
+
+
+@pytest.mark.parametrize(
+    ("field_type", "expected"),
+    [
+        (Annotated[Job, Unit("h", operational=True)], "result field x.energy is a number with no unit"),
+        (
+            Annotated[list[Annotated[float, Unit("eV")]], Unit("h", operational=True)],
+            "result field x[] is a number in eV; a result with a unit other than 1 is a Value",
+        ),
+    ],
+)
+def test_the_operational_mark_covers_neither_a_model_s_fields_nor_an_inner_unit(field_type: Any, expected: str) -> None:
+    found = schema_problems_of(field_type)
+    assert has(found, expected), found
 
 
 class Fox(BaseModel):
@@ -399,6 +419,33 @@ def test_a_module_s_tools_carry_its_name_and_it_belongs_to_this_repository() -> 
 def test_a_module_s_name_title_forms_and_tools_are_checked(changes: dict[str, Any], expected: str) -> None:
     with pytest.raises(RegistryError, match=re.escape(expected)):
         module(**changes)
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        ({"package": "goldilocks-agent", "forms": frozenset({Form.CHAT})}, "chat cannot import goldilocks-agent"),
+        ({"package": "goldilocks-ada", "forms": frozenset(Form)}, "agent and chat cannot import goldilocks-ada"),
+        (
+            {"forms": frozenset({Form.CHAT}), "tools": (make(side_effect=SideEffect.SANDBOX),)},
+            "databases:search is sandbox, which chat cannot offer: the light forms offer no sandbox tool",
+        ),
+        (
+            {"tools": (make(side_effect=SideEffect.SUBMITS_LOCAL_MLIP_JOB),)},
+            "databases:search is submits_local_mlip_job, which ada and chat cannot offer: local MLIP jobs",
+        ),
+    ],
+)
+def test_a_module_is_offered_only_by_forms_that_can_import_and_run_it(changes: dict[str, Any], expected: str) -> None:
+    with pytest.raises(RegistryError, match=re.escape(expected)):
+        module(**changes)
+
+
+@pytest.mark.parametrize("package", ["goldilocks-workbench", "goldilocks-agent"])
+@pytest.mark.parametrize("side_effect", [SideEffect.SANDBOX, SideEffect.SUBMITS_LOCAL_MLIP_JOB])
+def test_the_agent_may_offer_sandbox_and_local_mlip_tools(package: str, side_effect: SideEffect) -> None:
+    tool = make(side_effect=side_effect)
+    assert module(package=package, forms=frozenset({Form.AGENT}), tools=(tool,)).tools == (tool,)
 
 
 def test_every_tool_module_is_official() -> None:

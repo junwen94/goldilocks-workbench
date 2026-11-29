@@ -6,21 +6,48 @@ can import; the shared package imports neither form (plan, package boundaries). 
 it (D3, D12), so adding a module means adding it and its entry in its package's list: no dispatcher or form changes
 (D10; plan, M1). Entries are declarations from which the catalogue and profiles are generated (plan, M1), as in
 matsim-agents' capability registry (``src/matsim_agents/execution/capabilities.py:21-80`` @b5f7402, design only).
+
+A module may name only forms that can import its package, and a module offered to chat or Ada holds no tool those
+forms cannot run, so that a catalogue or profile made for a form from a registry of every module lists only what the
+form can offer.
 """
 
 from __future__ import annotations
 
 import difflib
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from types import MappingProxyType
 from typing import ClassVar, Final
 
+from goldilocks_workbench.registry.side_effects import SideEffect
 from goldilocks_workbench.registry.spec import Form, RegistryError, ToolSpec
 
-PACKAGES: Final = frozenset({"goldilocks-workbench", "goldilocks-agent", "goldilocks-ada"})
+FORMS_OF_PACKAGE: Final[Mapping[str, frozenset[Form]]] = MappingProxyType(
+    {
+        "goldilocks-workbench": frozenset(Form),
+        "goldilocks-agent": frozenset({Form.AGENT}),
+        "goldilocks-ada": frozenset({Form.ADA}),
+    }
+)
+"""The packages that may define tool modules, only this repository's (D10), and the forms that can offer their
+modules. Every form depends on the shared package; chat and Ada never import the agent nor each other, and the agent
+does not depend on Ada (D1; ada D8; AGENTS.md, rule 4; ``tools/checks/import_boundary.py``)."""
+PACKAGES: Final = frozenset(FORMS_OF_PACKAGE)
 """The packages that may define tool modules: only this repository's (D10)."""
+LIGHT_FORMS: Final = frozenset({Form.CHAT, Form.ADA})
+NOT_IN_LIGHT_FORMS: Final[Mapping[SideEffect, str]] = MappingProxyType(
+    {
+        SideEffect.SANDBOX: "the light forms offer no sandbox tool (D35, ada D10)",
+        SideEffect.SUBMITS_LOCAL_MLIP_JOB: (
+            "local MLIP jobs go through aiida-mlip, and the light forms import no AiiDA or MLIP package "
+            "(owner's decision 7; AGENTS.md, rule 4)"
+        ),
+    }
+)
+"""Side-effect classes that a module offered to chat or Ada may not hold, with the reason."""
 MODULE_NAME: Final = re.compile(r"[a-z][a-z0-9_]*")
 
 
@@ -52,10 +79,20 @@ class ToolModule:
             problems.append("the name is not lower-case letters, digits and underscores")
         if not self.title.strip():
             problems.append("the title is empty")
-        if self.package not in PACKAGES:
+        allowed = FORMS_OF_PACKAGE.get(self.package)
+        if allowed is None:
             problems.append(f"{self.package!r} is not a package of this repository ({', '.join(sorted(PACKAGES))})")
+        elif not self.forms <= allowed:
+            outside = " and ".join(sorted(self.forms - allowed))
+            problems.append(f"{outside} cannot import {self.package}, so cannot offer it")
         if not self.forms:
             problems.append("no form offers it")
+        light = " and ".join(sorted(self.forms & LIGHT_FORMS))
+        problems += [
+            f"{tool.id} is {tool.side_effect.value}, which {light} cannot offer: {reason}"
+            for tool in self.tools
+            if light and (reason := NOT_IN_LIGHT_FORMS.get(tool.side_effect))
+        ]
         if not self.tools:
             problems.append("it has no tools")
         problems += [f"{tool.id} is not named '{self.name}:...'" for tool in self.tools if tool.source != self.name]

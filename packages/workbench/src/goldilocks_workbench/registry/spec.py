@@ -15,7 +15,9 @@ An entry is checked when it is made, and every problem is reported at once:
   (``dispatch.arguments``; D10; plan, M1); every hint in the input can be used by a refusal;
 - every number and every ``Value`` in the input and return schemas has a declared unit (D10), and in the result a
   number whose unit is not ``1`` is a ``Value``, which carries an evidence kind (hook 7; plan, owner's decision 15),
-  unless its unit marks it as operational, such as a job's wall time (owner's decision 16).
+  unless its unit marks it as operational, such as a job's wall time (owner's decision 16). The result is checked
+  both as written, the schema the model reads, and as read back, so that a field that is text when written and a
+  number when read, such as a ``Decimal``, cannot avoid either rule.
 """
 
 from __future__ import annotations
@@ -262,10 +264,13 @@ def _problems(spec: ToolSpec) -> list[str]:
             continue
         try:
             schemas[role] = getattr(spec, attribute)
+            # The result as read back too: a Decimal is text when written and a number when read.
+            checked = [schemas[role], model.model_json_schema()] if role == "result" else [schemas[role]]
         except Exception as error:
             problems.append(f"the {role} schema cannot be made: {type(error).__name__}: {error}")
             continue
-        problems += schema_problems(schemas[role], role=role, arguments=role == "input")
+        found = [p for schema in checked for p in schema_problems(schema, role=role, arguments=role == "input")]
+        problems += list(dict.fromkeys(found))
     if "input" in schemas:
         problems += [f"input field {problem}" for problem in hint_problems(spec.input_model)]
     if not spec.examples:

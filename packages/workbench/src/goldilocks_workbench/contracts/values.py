@@ -127,8 +127,8 @@ class Unit:
     tool's arguments, ``Annotated[int, Unit(DIMENSIONLESS)]`` for a count, an index or a ratio anywhere.
 
     ``operational=True`` marks a quantity about running the work rather than about the material, such as a job's wall
-    time, core-hours or memory: no evidence kind fits it, so a result may hold it as a plain number with its unit
-    (plan, owner's decision 16)."""
+    time, core-hours or memory: a result may hold it as a plain number with its unit, since no evidence kind fits it
+    (plan, owner's decision 16, on Claude's reason)."""
 
     symbol: str
     operational: bool = False
