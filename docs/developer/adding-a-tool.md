@@ -11,8 +11,10 @@ uv run python tools/new_module.py PACKAGE NAME "Title" [--forms chat,agent,ada]
 ```
 
 `PACKAGE` is `workbench` (the shared package, which every form can offer), `agent` or `ada`. The command writes the
-module folder with one read-only template tool, a test, and one entry in the package's `MODULES` list, then runs the
-module's examples offline. Nothing else changes: no dispatcher, no form (D6, D10).
+module folder with one read-only template tool, a test that runs the module's examples through the offline gate, and
+one entry in the package's `MODULES` list, then runs the module's examples offline. Nothing else changes: no
+dispatcher, no form, no test of the checks (D6, D10). It refuses a name already used where any package keeps its
+modules, and a title that is not one printable line of at most 60 characters.
 
 | Package | The module goes in | Its list |
 |---|---|---|
@@ -38,14 +40,17 @@ The registry refuses an entry that lacks any of these, and lists every problem a
   module needs stand-ins (below).
 
 A tool never calls an LLM (D11, AGENTS.md rule 3). `tools/checks/registry_sync.py` fails a tool whose code imports
-the model layer (litellm, LangChain chat models, `goldilocks_workbench.models`), through any chain of imports.
+the model layer (litellm, LangChain chat models and agent builders, provider clients, `goldilocks_workbench.models`):
+it reads every file in the tool's module folder and follows first-party imports to the end; a third-party package is
+judged by its name only.
 
 ## Examples, and the offline gate
 
 `tools/checks/examples_offline.py` runs every example the way a model would call the tool, through the dispatch path
 in a LangGraph tool node, on the synchronous and the asynchronous path (D10). Each run has a scratch folder of its own
-as working directory, `HOME` and temporary folder; the network and starting programs are blocked; and a change to the
-repository's files fails the gate. An example:
+as working directory, `HOME`, temporary folder and cache locations, with the module's stand-ins set up inside it; the
+network (loopback included) and starting programs are blocked; a change to the repository's files fails the gate; and
+a failure names what the gate blocked. An example:
 
 - ends in a result, unless it names the error kind it expects (`Example(error="over_limit")`), such as a form's limit
   refusing it, or `"invalid_arguments"` for arguments the check must refuse. The dispatch path's own failures
@@ -56,9 +61,10 @@ repository's files fails the gate. An example:
 Run one module's examples with `uv run python tools/checks/examples_offline.py --module NAME`.
 
 **Stand-ins.** A tool that reaches a service, AiiDA or an MLIP runs on the module's stand-ins in the gate: give the
-module `offline=`, a function returning a context manager that puts them in place (recorded responses, a fake
-scheduler). A module with a tool that submits, deletes, runs a script or has no declared class cannot be registered
-without them, so the gate never performs the effect.
+module `offline=`, a function returning a context manager that puts them in place. They work in process, as fakes of
+the module's clients or recorded responses, since the network is blocked. If they provide programs, such as a fake
+`sbatch` first on `PATH`, the context manager yields `StandIns(programs=(path, ...))` and only those may start. A
+module with a tool that submits, deletes, runs a script or has no declared class cannot be registered without them.
 
 ## Forms and limits
 
@@ -66,7 +72,8 @@ A module names the forms that offer it (`forms=`). A tool may be offered by fewe
 bundle download in chat only. A module offered to chat or Ada holds no sandbox or local-MLIP tool (AGENTS.md rule 4).
 A module sets limits for a form (`limits={Form.CHAT: {"max_atoms": 500}}`, JSON values); each call receives its
 form's limits in `ToolContext.limits`, and the tool holds to them itself, refusing with a typed error that names the
-limit (ada D6; plan, M3).
+limit (ada D6; plan, M3): it returns an `ErrorEnvelope`, or raises `ToolFailure(envelope)`, whose kind an example can
+expect.
 
 ## Before the PR
 

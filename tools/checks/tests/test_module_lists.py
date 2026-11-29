@@ -27,6 +27,19 @@ def look(args: Query, context: ToolContext) -> Found:
     return Found(count=len(args.formula))
 
 
+@pytest.fixture(autouse=True)
+def empty_lists(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every package's list as it is before any module, whatever the repository holds now."""
+    import goldilocks_ada.modules
+    import goldilocks_agent.modules
+    import goldilocks_chat.modules
+
+    for form_modules in (goldilocks_chat.modules, goldilocks_agent.modules, goldilocks_ada.modules):
+        monkeypatch.setattr(form_modules, "SHARED", ())
+    monkeypatch.setattr(goldilocks_agent.modules, "MODULES", ())
+    monkeypatch.setattr(goldilocks_ada.modules, "MODULES", ())
+
+
 def module(name: str, package: str = "goldilocks-workbench", forms: frozenset[Form] = frozenset(Form)) -> ToolModule:
     spec = ToolSpec(
         id=f"{name}:look",
@@ -70,13 +83,3 @@ def test_a_form_s_own_module_reaches_only_that_form(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(goldilocks_ada.modules, "MODULES", (module("slurm", "goldilocks-ada", frozenset({Form.ADA})),))
     assert [t.id for t in goldilocks_ada.modules.profile().tools] == ["slurm:look"]
     assert goldilocks_agent.modules.profile().tools == () and goldilocks_chat.modules.profile().tools == ()
-
-
-def test_the_lists_hold_no_module_yet() -> None:
-    import goldilocks_ada.modules
-    import goldilocks_agent.modules
-    import goldilocks_workbench.modules
-
-    assert (
-        goldilocks_workbench.modules.MODULES == goldilocks_agent.modules.MODULES == goldilocks_ada.modules.MODULES == ()
-    )

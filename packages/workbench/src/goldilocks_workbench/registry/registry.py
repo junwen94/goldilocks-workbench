@@ -13,10 +13,10 @@ form can offer. A tool may be offered by fewer forms than its module, such as DF
 a module may set limits for a form, such as Structure Builder's size limits in chat (ada D6): both are declared here,
 on the module, so that adding a module changes no form (D6, D10).
 
-A module also brings the stand-ins its tools run on offline (``offline``): recorded responses, a fake scheduler, a
-local AiiDA profile. ``tools/checks/examples_offline.py`` runs every example inside them, with the network blocked
-(D10). A module with a tool that submits, deletes, runs a script or has no declared class must have them, so that its
-examples run on stand-ins; the gate also blocks the network and starting programs.
+A module also brings the stand-ins its tools run on offline (``offline``): fakes of its clients in process, recorded
+responses, a fake scheduler's programs. ``tools/checks/examples_offline.py`` runs every example inside them, with the
+network and starting programs blocked (D10); stand-ins that provide programs name them (``StandIns``), and only those
+may start. A module with a tool that submits, deletes, runs a script or has no declared class must have stand-ins.
 """
 
 from __future__ import annotations
@@ -61,6 +61,14 @@ MODULE_NAME: Final = re.compile(r"[a-z][a-z0-9_]*")
 LIMIT_NAME: Final = re.compile(r"[a-z][a-z0-9_]*")
 NEED_STAND_INS: Final = frozenset(SideEffect) - {SideEffect.READ_ONLY, SideEffect.WRITES_LOCAL}
 """Side-effect classes whose tools the offline gate may run only on the module's stand-ins."""
+
+
+@dataclass(frozen=True, slots=True)
+class StandIns:
+    """What a module's stand-ins may give the offline gate when they are entered: the programs they provide, by path,
+    such as fake ``sbatch`` and ``ssh`` put first on ``PATH`` (ada plan, "The stand-ins"). Only these may start."""
+
+    programs: tuple[str, ...] = ()
 
 
 class Origin(StrEnum):

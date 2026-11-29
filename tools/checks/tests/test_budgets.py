@@ -184,6 +184,7 @@ def test_every_form_s_catalogue_and_every_tool_s_interface_are_registered(monkey
     shared, own = module_with("finder", "goldilocks-workbench"), module_with("queue", "goldilocks-ada")
     monkeypatch.setattr(goldilocks_workbench.modules, "MODULES", (shared,))
     monkeypatch.setattr(goldilocks_ada.modules, "MODULES", (own,))
+    monkeypatch.setattr("goldilocks_agent.modules.MODULES", ())
     for module in ("goldilocks_chat.modules", "goldilocks_agent.modules", "goldilocks_ada.modules"):
         monkeypatch.setattr(f"{module}.SHARED", (shared,))
     registered = CHECK.registered_texts()

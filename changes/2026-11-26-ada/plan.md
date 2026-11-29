@@ -93,8 +93,9 @@ packages/ada/                                      goldilocks-ada (depends on go
     modules.py                                     Ada's MODULES list, registry and generated profile (M1)
     slurm/                                         ada D5: site.py, sites/scarf.toml, transport.py (local, SSH),
                                                    args.py (allowed characters), jobs.py (records), submit.py,
-                                                   reconcile.py, poller.py, fetch.py, tools.py (registry module,
-                                                   with the fake Slurm and SSH as its offline stand-ins, M1)
+                                                   reconcile.py, poller.py, fetch.py, tools.py (registry module;
+                                                   its offline stand-ins put the fake programs first on PATH and
+                                                   name them, StandIns, M1)
   tests/                                           incl. fake Slurm and SSH stand-ins (tests/standins/)
 packages/workbench/src/goldilocks_workbench/
   light_agent/                                     ada D3: the factory and its middleware wiring

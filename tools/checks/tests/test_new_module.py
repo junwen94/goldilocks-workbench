@@ -2,7 +2,6 @@
 that copies the three module lists; the repository is never touched."""
 
 import importlib.util
-import shutil
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -32,12 +31,21 @@ SCAFFOLD = load("new_module_tool", REPO / "tools" / "new_module.py")
 GATE = load("examples_offline_for_scaffold", REPO / "tools" / "checks" / "examples_offline.py")
 
 
+STUB = '''"""A package's module list."""
+
+from goldilocks_workbench.registry import ToolModule
+
+MODULES: tuple[ToolModule, ...] = ()
+'''
+
+
 @pytest.fixture
 def root(tmp_path: Path) -> Path:
+    """A root with each package's module list as it is before any module, whatever the repository holds now."""
     for relative in LISTS:
         target = tmp_path / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(REPO / relative, target)
+        target.write_text(STUB)
     return tmp_path
 
 
@@ -87,13 +95,11 @@ def test_the_template_registers_and_passes_the_offline_gate(
 def test_the_module_joins_its_package_s_list_and_nothing_else_changes(root: Path) -> None:
     files = SCAFFOLD.plan(root, "agent", "aiida", "AiiDA", ["agent"])
     list_file = root / "packages/agent/src/goldilocks_agent/modules.py"
-    original = list_file.read_text()
-    updated = files[list_file]
-    assert "from goldilocks_agent.aiida import MODULE as AIIDA_MODULE" in updated
-    assert "MODULES: tuple[ToolModule, ...] = (AIIDA_MODULE,)" in updated
-    assert updated.replace("from goldilocks_agent.aiida import MODULE as AIIDA_MODULE\n\n", "").replace(
-        "(AIIDA_MODULE,)", "()"
-    ) == original.replace("\n\nMODULES", "\nMODULES")
+    assert files[list_file] == STUB.replace(
+        "ToolModule\n\nMODULES: tuple[ToolModule, ...] = ()",
+        "ToolModule\nfrom goldilocks_agent.aiida import MODULE as AIIDA_MODULE\n\n"
+        "MODULES: tuple[ToolModule, ...] = (AIIDA_MODULE,)",
+    )
     assert all("dispatch" not in path.as_posix() for path in files)
 
 
@@ -108,6 +114,9 @@ def test_entries_are_appended_and_long_lists_wrapped() -> None:
         SCAFFOLD.with_entry(wrapped, "pkg.extra", "extra")
     with pytest.raises(ValueError, match="has no 'MODULES"):
         SCAFFOLD.with_entry("MODULES = []\n", "pkg.x", "x")
+    commented = "MODULES: tuple[ToolModule, ...] = (  # the list (in order)\n    A_MODULE,\n)\nX = 1\n"
+    updated = SCAFFOLD.with_entry(commented, "pkg.b", "b")
+    assert "MODULES: tuple[ToolModule, ...] = (A_MODULE, B_MODULE)\nX = 1\n" in updated
 
 
 @pytest.mark.parametrize(
@@ -116,7 +125,12 @@ def test_entries_are_appended_and_long_lists_wrapped() -> None:
         ("tools", "finder", "Finder", ["chat"], "the package is one of"),
         ("workbench", "Finder", "Finder", ["chat"], "lower-case letters"),
         ("workbench", "class", "Finder", ["chat"], "not a Python keyword"),
-        ("workbench", "finder", 'Say "hi"', ["chat"], "no double quote"),
+        ("workbench", "finder", 'Say "hi"', ["chat"], "printable line"),
+        ("workbench", "finder", "Back\\slash", ["chat"], "printable line"),
+        ("workbench", "finder", "Tab\there", ["chat"], "printable line"),
+        ("workbench", "finder", "{name}", ["chat"], "printable line"),
+        ("workbench", "finder", "x" * 61, ["chat"], "printable line"),
+        ("workbench", "n" * 60, "Finder", ["chat"], "too long"),
         ("agent", "finder", "Finder", ["chat"], "goldilocks-agent can be offered by agent only"),
         ("workbench", "finder", "Finder", [], "can be offered by"),
     ],
@@ -128,10 +142,26 @@ def test_a_module_that_would_not_register_is_refused_before_anything_is_written(
         SCAFFOLD.plan(root, package, name, title, forms)
 
 
-def test_an_existing_module_is_never_overwritten(root: Path) -> None:
-    (root / "packages/agent/src/goldilocks_agent/aiida").mkdir(parents=True)
-    with pytest.raises(ValueError, match="already exists"):
-        SCAFFOLD.plan(root, "agent", "aiida", "AiiDA", ["agent"])
+@pytest.mark.parametrize(
+    ("package", "name", "existing"),
+    [
+        ("agent", "aiida", "packages/agent/src/goldilocks_agent/aiida/"),
+        ("ada", "cli", "packages/ada/src/goldilocks_ada/cli.py"),
+        ("agent", "modules", "packages/agent/src/goldilocks_agent/modules.py"),
+        ("ada", "finder", "packages/workbench/src/goldilocks_workbench/modules/finder/"),
+    ],
+)
+def test_a_name_already_used_where_modules_live_is_never_overwritten(
+    root: Path, package: str, name: str, existing: str
+) -> None:
+    target = root / existing
+    if existing.endswith("/"):
+        target.mkdir(parents=True)
+    else:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("")
+    with pytest.raises(ValueError, match="already used"):
+        SCAFFOLD.plan(root, package, name, "Title", list(SCAFFOLD.PACKAGES[package].forms))
 
 
 def test_a_chat_only_shared_module_names_only_chat(root: Path) -> None:
@@ -141,4 +171,21 @@ def test_a_chat_only_shared_module_names_only_chat(root: Path) -> None:
 
 def test_main_prints_its_usage_without_its_arguments(capsys: pytest.CaptureFixture[str]) -> None:
     assert SCAFFOLD.main(["new_module.py"]) == 2
-    assert "Usage: python tools/new_module.py PACKAGE NAME" in capsys.readouterr().out
+    assert "Usage: uv run python tools/new_module.py PACKAGE NAME" in capsys.readouterr().out
+
+
+def test_an_empty_forms_option_is_refused_not_read_as_every_form(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    given: list[object] = []
+
+    def plan(root: Path, package: str, name: str, title: str, forms: list[str]) -> dict[Path, str]:
+        given.append(forms)
+        raise ValueError("stop")
+
+    monkeypatch.setattr(SCAFFOLD, "plan", plan)
+    for options in (["--forms", ""], ["--forms", ","], ["--forms"]):
+        SCAFFOLD.main(["new_module.py", "workbench", "finder", "Finder", *options])
+    SCAFFOLD.main(["new_module.py", "workbench", "finder", "Finder"])
+    assert given == [[], [], [], ["chat", "agent", "ada"]]
+    capsys.readouterr()

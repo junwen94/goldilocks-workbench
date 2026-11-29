@@ -17,7 +17,7 @@ from langgraph.types import interrupt
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from goldilocks_workbench.contracts import DIMENSIONLESS, ErrorEnvelope, Unit
-from goldilocks_workbench.registry import Example, Form, SideEffect, ToolContext, ToolModule, ToolSpec
+from goldilocks_workbench.registry import Example, Form, SideEffect, StandIns, ToolContext, ToolModule, ToolSpec
 
 SCRIPT = Path(__file__).resolve().parents[1] / "examples_offline.py"
 REPO = Path(__file__).resolve().parents[3]
@@ -170,7 +170,10 @@ def test_examples_run_inside_the_module_s_stand_ins() -> None:
         raise RuntimeError("no recording")
         yield
 
-    assert problems(submits, offline=broken) == ["module demo: its stand-ins failed (RuntimeError: no recording)"]
+    assert problems(submits, offline=broken) == [
+        f"demo:submit, example 1 (a formula; {path}): the module's stand-ins failed (RuntimeError: no recording)"
+        for path in ("sync", "async")
+    ]
 
 
 def test_an_example_writes_into_a_scratch_folder_never_the_repository(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -232,7 +235,7 @@ def test_programs_name_lookups_and_datagrams_are_blocked_too() -> None:
     for name, run in (("program", starts_a_program), ("lookup", looks_up), ("datagram", sends_a_datagram)):
         found = problems(tool(name, run))
         assert len(found) == 2 and "ends in an error, tool_error" in found[0], (name, found)
-    with GATE.no_programs():
+    with GATE.no_programs(set()):
         with pytest.raises(OSError, match="starting a program is blocked"):
             subprocess.run(["true"], check=False)
         with pytest.raises(OSError, match="starting a program is blocked"):
@@ -310,3 +313,55 @@ def test_a_module_flag_without_a_name_is_an_error_not_every_module() -> None:
     with pytest.raises(SystemExit) as stopped:
         GATE.main(["examples_offline.py", "--module"])
     assert stopped.value.code == 2
+
+
+def runs_fake_sbatch(args: Query, context: ToolContext) -> Found:
+    done = subprocess.run(["sbatch", args.formula], capture_output=True, text=True, check=True)
+    return Found(count=len(done.stdout.strip()))
+
+
+def test_stand_ins_may_provide_programs_and_only_those_start() -> None:
+    @contextmanager
+    def fake_scheduler() -> Iterator[StandIns]:
+        folder = Path(os.environ["HOME"]) / "bin"
+        folder.mkdir()
+        program = folder / "sbatch"
+        program.write_text("#!/bin/sh\necho 123\n")
+        program.chmod(0o755)
+        path = os.environ["PATH"]
+        os.environ["PATH"] = f"{folder}{os.pathsep}{path}"
+        try:
+            yield StandIns(programs=(str(program),))
+        finally:
+            os.environ["PATH"] = path
+
+    submit = tool("submit", runs_fake_sbatch, side_effect=SideEffect.SUBMITS_TO_CLUSTER)
+    assert problems(submit, offline=fake_scheduler) == []
+    other = tool("submit", starts_a_program, side_effect=SideEffect.SUBMITS_TO_CLUSTER)
+    found = problems(other, offline=fake_scheduler)
+    assert found and found[0].endswith("(the gate blocked a program (true))")
+
+
+SEEN: list[tuple[str, str]] = []
+
+
+def sees_home(args: Query, context: ToolContext) -> Found:
+    SEEN.append(("tool", os.environ["HOME"]))
+    return Found(count=1)
+
+
+def test_stand_ins_and_the_tool_see_the_same_scratch_folder() -> None:
+    @contextmanager
+    def records_home() -> Iterator[None]:
+        SEEN.append(("stand-ins", os.environ["HOME"]))
+        yield
+
+    SEEN.clear()
+    real_home = os.environ.get("HOME")
+    assert problems(tool("home", sees_home), offline=records_home) == []
+    assert len(SEEN) == 4 and SEEN[0][1] == SEEN[1][1] != real_home and SEEN[2][1] == SEEN[3][1] != SEEN[0][1]
+
+
+def test_a_failure_names_what_the_gate_blocked() -> None:
+    found = problems(tool("lookup", looks_up))
+    assert found[0].endswith("(the gate blocked the network (gethostbyname))")

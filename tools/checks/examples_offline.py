@@ -7,12 +7,13 @@ Each example is called as a model would call it: an AI message with one tool cal
 synchronous and on the asynchronous path. A pause is answered with the example's ``answers``, in order. The call must
 end in a result, or in the error kind the example names (``Example.error``), such as a form's limit refusing it.
 
-Every module runs inside its own stand-ins (``ToolModule.offline``). Each run gets a scratch folder of its own as the
-working directory, ``HOME``, the temporary folder and the XDG, AiiDA, Hugging Face and torch locations. In Python the
-network is blocked (name lookups, connections and datagrams to internet addresses) and so is starting a program, and
-the repository's files are compared before and after (``git status``). A C extension that opens its own sockets is
-not caught; the stand-ins keep a module's tools off real services. A module whose tools submit, delete or run scripts
-cannot be registered without stand-ins (``registry.registry``).
+Each run gets a scratch folder of its own as the working directory, ``HOME``, the temporary folder and the XDG,
+AiiDA, Hugging Face and torch locations, and the module's stand-ins (``ToolModule.offline``) are set up inside it, so
+that they and the tool see the same places. In Python the network is blocked (name lookups, and connections and
+datagrams to internet addresses, loopback included) and so is starting a program, except the programs the stand-ins
+name (``StandIns``); the repository's files are compared before and after (``git status``); a failure names what the
+gate blocked. A C extension that opens its own sockets is not caught: stand-ins keep a module's tools off real
+services. A module whose tools submit, delete or run scripts cannot be registered without stand-ins.
 
 Usage: python tools/checks/examples_offline.py [--module NAME]   (prints "examples-offline: ok (...)", or each problem
 and exits 1). With ``--module`` it runs one module's examples, the one-command check of a new module (hook 14).
@@ -22,8 +23,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import inspect
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -59,30 +62,40 @@ def all_modules() -> tuple[Any, ...]:
     return (*shared, *agent, *ada)
 
 
+BLOCKED_ATTEMPTS: list[str] = []
+"""What the gate refused during the current run, for the problem it reports."""
+
+
 @contextmanager
 def no_network() -> Iterator[None]:
-    """In Python, refuse every name lookup, and every connection and datagram to an internet address, as long as the
-    block lasts. Local sockets (``socketpair``, Unix sockets), which asyncio uses, still work."""
+    """In Python, refuse every name lookup, and every connection and datagram to an internet address, loopback
+    included, as long as the block lasts. Local sockets (``socketpair``, Unix sockets), which asyncio uses, still
+    work."""
     names = ("getaddrinfo", "gethostbyname", "gethostbyname_ex", "gethostbyaddr", "getnameinfo", "create_connection")
     real_functions = {name: getattr(socket, name) for name in names}
     methods = ("connect", "connect_ex", "sendto", "sendmsg")
     real_methods = {name: getattr(socket.socket, name) for name in methods}
 
-    def refuse(*args: object, **kwargs: object) -> Any:
-        raise OSError(BLOCKED)
+    def refusing(name: str) -> Any:
+        def refuse(*args: object, **kwargs: object) -> Any:
+            BLOCKED_ATTEMPTS.append(f"the network ({name})")
+            raise OSError(BLOCKED)
+
+        return refuse
 
     def guarded(name: str) -> Any:
         real = real_methods[name]
 
         def method(self: Any, *args: Any, **kwargs: Any) -> Any:
             if self.family in (socket.AF_INET, socket.AF_INET6):
+                BLOCKED_ATTEMPTS.append(f"the network ({name} {args[-1] if args else ''})".rstrip())
                 raise OSError(BLOCKED)
             return real(self, *args, **kwargs)
 
         return method
 
     for name in names:
-        setattr(socket, name, refuse)
+        setattr(socket, name, refusing(name))
     for name in methods:
         setattr(socket.socket, name, guarded(name))
     try:
@@ -95,37 +108,43 @@ def no_network() -> Iterator[None]:
 
 
 @contextmanager
-def no_programs() -> Iterator[None]:
+def no_programs(allowed: set[Path]) -> Iterator[None]:
     """Refuse to start a program, by subprocess (asyncio's included), ``os.system``, the spawn and exec functions, as
-    long as the block lasts."""
-    targets: list[tuple[Any, str]] = [(subprocess.Popen, "_execute_child")]
-    targets += [
-        (os, name)
-        for name in (
-            "system",
-            "posix_spawn",
-            "posix_spawnp",
-            "spawnv",
-            "spawnve",
-            "spawnvp",
-            "spawnvpe",
-            "execv",
-            "execve",
-        )
-        if hasattr(os, name)
-    ]
-    real = [(owner, name, getattr(owner, name)) for owner, name in targets]
+    long as the block lasts; a subprocess whose program resolves to a path in ``allowed``, which the stand-ins named,
+    without a shell, still starts."""
+    real_child = subprocess.Popen._execute_child  # type: ignore[attr-defined]
+    signature = inspect.signature(real_child)
+    names = ("system", "posix_spawn", "posix_spawnp", "spawnv", "spawnve", "spawnvp", "spawnvpe", "execv", "execve")
+    real = [(name, getattr(os, name)) for name in names if hasattr(os, name)]
 
-    def refuse(*args: object, **kwargs: object) -> Any:
+    def child(self: Any, *args: Any, **kwargs: Any) -> Any:
+        bound = signature.bind(self, *args, **kwargs)
+        command, executable = bound.arguments["args"], bound.arguments.get("executable")
+        shell, env = bound.arguments.get("shell", False), bound.arguments.get("env")
+        program = executable or (command if isinstance(command, str | bytes | os.PathLike) else command[0])
+        program = os.fsdecode(program)
+        found = program if os.sep in program else shutil.which(program, path=(env or os.environ).get("PATH"))
+        if not shell and found is not None and Path(found).resolve() in allowed:
+            return real_child(self, *args, **kwargs)
+        BLOCKED_ATTEMPTS.append(f"a program ({program})")
         raise OSError(NO_PROGRAMS)
 
-    for owner, name, _ in real:
-        setattr(owner, name, refuse)
+    def refusing(name: str) -> Any:
+        def refuse(*args: object, **kwargs: object) -> Any:
+            BLOCKED_ATTEMPTS.append(f"a program (os.{name})")
+            raise OSError(NO_PROGRAMS)
+
+        return refuse
+
+    subprocess.Popen._execute_child = child  # type: ignore[attr-defined]
+    for name, _ in real:
+        setattr(os, name, refusing(name))
     try:
         yield
     finally:
-        for owner, name, function in real:
-            setattr(owner, name, function)
+        subprocess.Popen._execute_child = real_child  # type: ignore[attr-defined]
+        for name, function in real:
+            setattr(os, name, function)
 
 
 @contextmanager
@@ -218,30 +237,46 @@ def check(modules: Sequence[Any], root: Path = REPOSITORY) -> tuple[list[str], i
     """Every problem, and the number of examples run."""
     problems: list[str] = []
     examples = 0
+    allowed: set[Path] = set()
     before = repository_state(root)
-    with no_network(), no_programs():
+    with no_network(), no_programs(allowed):
         for module in modules:
-            try:
-                stand_ins = module.offline() if module.offline is not None else nullcontext()
-                with stand_ins:
-                    for tool in module.tools:
-                        for number, example in enumerate(tool.examples, start=1):
-                            examples += 1
-                            for asynchronous in (False, True):
-                                with scratch_folder():
-                                    problem = run_example(module, tool, example, asynchronous=asynchronous)
-                                if problem:
-                                    path = "async" if asynchronous else "sync"
-                                    problems.append(f"{tool.id}, example {number} ({example.shows}; {path}): {problem}")
-            except KeyboardInterrupt:
-                raise
-            except BaseException as error:
-                problems.append(f"module {module.name}: its stand-ins failed ({type(error).__name__}: {error})")
+            for tool in module.tools:
+                for number, example in enumerate(tool.examples, start=1):
+                    examples += 1
+                    for asynchronous in (False, True):
+                        label = f"{tool.id}, example {number} ({example.shows}; {'async' if asynchronous else 'sync'})"
+                        problem = run_inside(module, tool, example, asynchronous, allowed)
+                        if problem:
+                            problems.append(f"{label}: {problem}")
     after = repository_state(root)
     if before is not None and after is not None and before != after:
         changed = sorted(set(after.splitlines()) ^ set(before.splitlines()))
         problems.append(f"the examples changed the repository: {'; '.join(changed)}")
     return problems, examples
+
+
+def run_inside(module: Any, tool: Any, example: Any, asynchronous: bool, allowed: set[Path]) -> str | None:
+    """One run in its own scratch folder, inside the module's stand-ins set up there; what went wrong, with what the
+    gate blocked, or None."""
+    BLOCKED_ATTEMPTS.clear()
+    problem: str | None
+    with scratch_folder():
+        try:
+            stand_ins = module.offline() if module.offline is not None else nullcontext()
+            with stand_ins as given:
+                allowed.clear()
+                allowed |= {Path(program).resolve() for program in getattr(given, "programs", ())}
+                problem = run_example(module, tool, example, asynchronous=asynchronous)
+        except KeyboardInterrupt:
+            raise
+        except BaseException as error:
+            problem = f"the module's stand-ins failed ({type(error).__name__}: {error})"
+        finally:
+            allowed.clear()
+    if problem and BLOCKED_ATTEMPTS:
+        problem += f" (the gate blocked {', '.join(dict.fromkeys(BLOCKED_ATTEMPTS))})"
+    return problem
 
 
 def main(argv: list[str]) -> int:

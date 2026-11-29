@@ -1,18 +1,20 @@
 """Writes a new tool module from the template, adds it to its package's module list, and runs its examples offline
 (plan, M1: "a module scaffold command"; hook 14: "the module template and offline check runnable as one command").
 
-Usage: python tools/new_module.py PACKAGE NAME "Title" [--forms chat,agent,ada] [--no-check]
+Usage: uv run python tools/new_module.py PACKAGE NAME "Title" [--forms chat,agent,ada] [--no-check]
 
 PACKAGE is ``workbench`` (the shared package, offered to every form unless ``--forms`` says less), ``agent`` or
 ``ada``. The module is written where the plan puts that package's modules: ``goldilocks_workbench/modules/NAME/`` for
 the shared package, ``goldilocks_agent/NAME/`` and ``goldilocks_ada/NAME/`` for the forms. It holds one read-only tool,
-``NAME:describe``, with an input model, a return model with units, an example and a test, so that it passes the
-registry's rules and the offline gate as written; ``docs/developer/adding-a-tool.md`` says what to change. Adding the
-module changes only its folder, its test and one entry in the package's list: no dispatcher or form (D6, D10).
+``NAME:describe``, with an input model, a return model with units, an example and a test that runs the module's
+examples through the offline gate, so that it passes the check as written; ``docs/developer/adding-a-tool.md`` says
+what to change. Adding the module changes only its folder, its test and one entry in the package's list: no
+dispatcher or form (D6, D10).
 """
 
 from __future__ import annotations
 
+import ast
 import keyword
 import re
 import subprocess
@@ -22,10 +24,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 NAME = re.compile(r"[a-z][a-z0-9_]*")
-LIST_LINE = re.compile(r"^MODULES: tuple\[ToolModule, \.\.\.\] = \((?P<entries>[^)]*)\)$", re.MULTILINE)
-"""The package's list, on one line or wrapped by ruff, entries separated by commas."""
-WIDTH = 120
 FORMS = ("chat", "agent", "ada")
+WIDTH = 120
+TITLE_LIMIT = 60
+MODEL_NAME_LIMIT = 64
 
 
 @dataclass(frozen=True)
@@ -49,7 +51,10 @@ PACKAGES = {
     "ada": Package("goldilocks-ada", "goldilocks_ada", "ada", "modules.py", "", ("ada",)),
 }
 
-TOOLS = '''"""{title}'s tools (plan, M1's module template; D10). Replace the template tool with the module's own."""
+TOOLS = '''"""{title}: its tools.
+
+Written from the module template (plan, M1; D10): replace the template tool with the module's own.
+"""
 
 from typing import Annotated
 
@@ -74,7 +79,8 @@ class DescribeResult(BaseModel):
 
 
 def describe(args: DescribeInput, context: ToolContext) -> DescribeResult:
-    """The tool itself: no LLM call (D11); an error is returned or raised as an ErrorEnvelope."""
+    """The tool itself: no LLM call (D11). An error is returned as an ErrorEnvelope, or raised as
+    ToolFailure(envelope); a form's limits are in context.limits."""
     return DescribeResult(characters=len(args.text))
 
 
@@ -90,7 +96,10 @@ DESCRIBE = ToolSpec(
 )
 '''
 
-INIT = '''"""{title} (plan, M1's module template; D6, D10). Listed in ``{list_import}.MODULES``."""
+INIT = '''"""{title}: the module.
+
+Written from the module template (plan, M1; D6, D10); listed in ``{list_import}.MODULES``.
+"""
 
 from goldilocks_workbench.registry import Form, ToolModule
 
@@ -105,22 +114,43 @@ MODULE = ToolModule(
 )
 '''
 
-TEST = '''"""{title}: the module registers, and its examples end as they say (plan, M1; D10)."""
+TEST = '''"""{title}: the module registers, and its examples pass the offline gate (plan, M1; D10).
 
-from goldilocks_workbench.dispatch import MemoryStore, dispatch
-from goldilocks_workbench.registry import Registry, ToolContext
+The gate runs each example as the check does: through a tool node, in its form with its limits, its pauses answered,
+inside the module's stand-ins, with the network and programs blocked.
+"""
+
+import importlib.util
+import sys
+from pathlib import Path
+
+from goldilocks_workbench.registry import Registry
 
 from {package_import} import MODULE
 
 
-def test_the_module_registers_and_its_examples_end_as_they_say() -> None:
+def test_the_module_registers_and_its_examples_pass_the_offline_gate() -> None:
     Registry([MODULE])
-    for tool in MODULE.tools:
-        for example in tool.examples:
-            outcome = dispatch(tool, example.args, ToolContext("example"), store=MemoryStore())
-            kind = outcome.error.kind if outcome.error is not None else None
-            assert kind == example.error, outcome.content
+    script = Path(__file__).resolve().parents[3] / "tools" / "checks" / "examples_offline.py"
+    spec = importlib.util.spec_from_file_location("examples_offline_for_{name}", script)
+    assert spec is not None and spec.loader is not None
+    gate = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = gate
+    spec.loader.exec_module(gate)
+    problems, examples = gate.check([MODULE])
+    assert problems == [] and examples >= 1
 '''
+
+
+def taken_names(root: Path) -> set[str]:
+    """The module and file names already used where any package keeps its modules."""
+    names: set[str] = set()
+    for package in PACKAGES.values():
+        source = root / "packages" / package.folder / "src" / package.import_name
+        folder = source / package.modules_folder if package.modules_folder else source
+        if folder.is_dir():
+            names |= {entry.stem for entry in folder.iterdir() if entry.is_dir() or entry.suffix == ".py"}
+    return names
 
 
 def plan(root: Path, package_key: str, name: str, title: str, forms: Sequence[str]) -> dict[Path, str]:
@@ -130,28 +160,30 @@ def plan(root: Path, package_key: str, name: str, title: str, forms: Sequence[st
     package = PACKAGES[package_key]
     if not NAME.fullmatch(name) or keyword.iskeyword(name):
         raise ValueError(f"the name is lower-case letters, digits and underscores, and not a Python keyword: {name!r}")
-    if not title.strip() or "\n" in title or '"' in title:
-        raise ValueError("the title is one line with no double quote")
+    if len(f"{name}_describe") > MODEL_NAME_LIMIT:
+        raise ValueError(f"the name is too long: its tools' model names would pass {MODEL_NAME_LIMIT} characters")
+    if name in taken_names(root):
+        raise ValueError(f"{name!r} is already used by a module or a file where a package keeps its modules")
+    printable = title.isprintable() and title.strip() == title
+    if not title or not printable or any(mark in title for mark in ('"', "\\", "{", "}")) or len(title) > TITLE_LIMIT:
+        raise ValueError(f'the title is one printable line of at most {TITLE_LIMIT} characters, with no " \\ {{ }}')
     unknown = sorted(set(forms) - set(package.forms))
     if unknown or not forms:
         raise ValueError(f"{package.distribution} can be offered by {', '.join(package.forms)} only, not {unknown}")
     source = root / "packages" / package.folder / "src" / package.import_name
     folder = source / package.modules_folder / name if package.modules_folder else source / name
-    if folder.exists():
-        raise ValueError(f"{folder.relative_to(root)} already exists")
+    test = root / "packages" / package.folder / "tests" / f"test_module_{name}.py"
+    if test.exists():
+        raise ValueError(f"{test.relative_to(root)} already exists")
     module_import = ".".join(part for part in (package.import_name, package.modules_folder, name) if part)
-    list_import = f"{package.import_name}.modules"
     values = {
         "name": name,
         "title": title,
         "distribution": package.distribution,
         "forms": ", ".join(f"Form.{form.upper()}" for form in FORMS if form in forms),
         "package_import": module_import,
-        "list_import": list_import,
+        "list_import": f"{package.import_name}.modules",
     }
-    test = root / "packages" / package.folder / "tests" / f"test_module_{name}.py"
-    if test.exists():
-        raise ValueError(f"{test.relative_to(root)} already exists")
     list_file = source / package.list_module
     return {
         folder / "__init__.py": INIT.format(**values),
@@ -162,30 +194,47 @@ def plan(root: Path, package_key: str, name: str, title: str, forms: Sequence[st
 
 
 def with_entry(text: str, module_import: str, name: str) -> str:
-    """The module list's text with the new module imported and appended to ``MODULES``."""
-    found = LIST_LINE.search(text)
-    if found is None:
+    """The module list's text with the new module imported and appended to ``MODULES``, found by parsing the file."""
+    assignment = next(
+        (
+            node
+            for node in ast.parse(text).body
+            if isinstance(node, ast.AnnAssign | ast.Assign)
+            and any(isinstance(t, ast.Name) and t.id == "MODULES" for t in _targets(node))
+            and isinstance(node.value, ast.Tuple)
+        ),
+        None,
+    )
+    if assignment is None or assignment.end_lineno is None:
         raise ValueError("the module list has no 'MODULES: tuple[ToolModule, ...] = (...)' to add to")
+    value = assignment.value
+    assert isinstance(value, ast.Tuple)
+    entries = [ast.unparse(element) for element in value.elts]
     alias = f"{name.upper()}_MODULE"
-    entries = [entry.strip() for entry in found.group("entries").split(",") if entry.strip()]
     if alias in entries:
         raise ValueError(f"{alias} is already listed")
     entries.append(alias)
     one_line = "MODULES: tuple[ToolModule, ...] = (" + (f"{alias}," if len(entries) == 1 else ", ".join(entries)) + ")"
     wrapped = "MODULES: tuple[ToolModule, ...] = (\n" + "".join(f"    {entry},\n" for entry in entries) + ")"
+    lines = text.splitlines(keepends=True)
+    head = "".join(lines[: assignment.lineno - 1]).rstrip("\n")
+    tail = "".join(lines[assignment.end_lineno :])
+    import_line = f"from {module_import} import MODULE as {alias}"
     line = one_line if len(one_line) <= WIDTH else wrapped
-    import_line = f"from {module_import} import MODULE as {alias}\n"
-    head, tail = text[: found.start()], text[found.end() :]
-    return head.rstrip("\n") + "\n" + import_line + "\n" + line + tail
+    return f"{head}\n{import_line}\n\n{line}\n{tail}"
+
+
+def _targets(node: ast.AnnAssign | ast.Assign) -> list[ast.expr]:
+    return [node.target] if isinstance(node, ast.AnnAssign) else list(node.targets)
 
 
 def tidy(paths: Sequence[Path]) -> None:
-    """Sort the imports and format the written files with the repository's ruff, when it is installed beside Python."""
-    ruff = Path(sys.executable).parent / "ruff"
-    if ruff.exists():
-        files = [str(path) for path in paths]
-        subprocess.call([str(ruff), "check", "--fix", "--select", "I", "--quiet", *files])
-        subprocess.call([str(ruff), "format", "--quiet", *files])
+    """Sort the imports and format the written files with the repository's ruff; says so if ruff cannot run."""
+    files = [str(path) for path in paths]
+    for arguments in (["check", "--fix", "--select", "I", "--quiet"], ["format", "--quiet"]):
+        if subprocess.call([sys.executable, "-m", "ruff", *arguments, *files]) != 0:
+            print("new-module: ruff did not run cleanly on the written files; run 'uv run ruff format' yourself")
+            return
 
 
 def main(argv: list[str]) -> int:
@@ -202,10 +251,9 @@ def main(argv: list[str]) -> int:
         print(__doc__.split("\n\n")[1])
         return 2
     package_key, name, title = arguments
+    default = list(PACKAGES[package_key].forms) if package_key in PACKAGES else []
     try:
-        files = plan(
-            root, package_key, name, title, forms or list(PACKAGES.get(package_key, PACKAGES["workbench"]).forms)
-        )
+        files = plan(root, package_key, name, title, default if forms is None else forms)
     except ValueError as error:
         print(f"new-module: {error}")
         return 1
@@ -216,6 +264,7 @@ def main(argv: list[str]) -> int:
     tidy(list(files))
     if not check:
         return 0
+    sys.stdout.flush()
     return subprocess.call([sys.executable, str(root / "tools" / "checks" / "examples_offline.py"), "--module", name])
 
 

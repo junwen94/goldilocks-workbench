@@ -4,6 +4,7 @@ registry across packages, no tool reaching the model layer, and a dispatch path 
 import functools
 import importlib
 import importlib.util
+import re
 import sys
 from collections.abc import Iterator
 from contextlib import nullcontext
@@ -173,12 +174,18 @@ def test_a_module_list_that_does_not_load_is_reported() -> None:
 
 def test_main_passes_on_the_repository(capsys: pytest.CaptureFixture[str]) -> None:
     assert SYNC.main(["registry_sync.py", str(REPO)]) == 0
-    assert capsys.readouterr().out == "registry-sync: ok (0 modules, 0 tools; no tool reaches the model layer)\n"
+    assert re.fullmatch(
+        r"registry-sync: ok \(\d+ modules, \d+ tools; no tool reaches the model layer\)\n", capsys.readouterr().out
+    )
 
 
 def test_main_reports_each_problem(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    import goldilocks_ada.modules
     import goldilocks_agent.modules
+    import goldilocks_workbench.modules
 
+    monkeypatch.setattr(goldilocks_workbench.modules, "MODULES", ())
+    monkeypatch.setattr(goldilocks_ada.modules, "MODULES", ())
     monkeypatch.setattr(goldilocks_agent.modules, "MODULES", (module("aiida", offline=nullcontext),))
     assert SYNC.main(["registry_sync.py", str(REPO)]) == 1
     out = capsys.readouterr().out
