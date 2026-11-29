@@ -102,7 +102,8 @@ S9 to T08-04 (not in the first version), D17.6 and D22.
   on a site whose moment spreads out of the sphere could read near the floor.
 - **S6a does not calibrate D52's tolerances.** The plan says "S6a/S6b calibrate"; calibration needs magnetic runs whose
   outcome is known, which a desk check does not have. This result gives the reading's facts; the calibration waits for
-  real QE runs (M9's run on a cluster, or recorded outputs), unless the owner decides otherwise.
+  real QE runs (M9's run on a cluster, or recorded outputs). **Owner's answer (2026-11-29)** to whether the
+  calibration can wait for M9's real runs: "Yes." (Translated from Chinese by Claude.)
 - D52's revisit condition ("the tolerances prove unreliable for one code's moments, or many orderings end as another
   enumerated ordering") is not met: S6a has no evidence either way.
 
@@ -227,6 +228,11 @@ licensed, is a question of VASP's licence for the owner; S8 does not decide it. 
 risk 9 ("VASP replay recordings checked for POTCAR content before commit"): a recording that keeps OUTCAR keeps the
 headers.
 
+**Owner's answer (2026-11-29).** The owner asked for Claude's view. Claude proposed three rules: POTCAR files are never
+exported; a record with VASP outputs is flagged "licensed", with a warning at export that does not block; recordings
+committed to this repository have OUTCAR's POTCAR headers removed, and a check fails on `VRHFIN`, `TITEL` or `End of
+Dataset`. The owner: "Agreed." (Translated from Chinese by Claude.) The plan records it as owner's decision 12.
+
 ## S9: protocol builders, monitoring, aiida-hyperqueue
 
 **Protocol builders.**
@@ -293,19 +299,22 @@ Each accepted decision whose facts these checks touch, and whether it still hold
 - **The plan's "aiida-core and aiida-mlip versions" (owner, 2026-11-26)** pins aiida-mlip 0.3.0, which now also holds
   aiida-phonopy at 1.2.1 or older (S7, item 8). The pin stands until the owner decides otherwise; M21 is the first
   milestone that needs aiida-phonopy. ddmms/goldilocks-workbench#2 (move aiida-mlip up) would lift it: with aiida-mlip's
-  current main, aiida-phonopy 1.8.0 resolves (S7, item 8). To be rerun with `desk_resolve.py` when aiida-mlip
-  releases.
+  current main, aiida-phonopy 1.8.0 resolves (S7, item 8). **Owner's answer (2026-11-29):** "Good, for now we use
+  aiida-mlip's newest version, downloaded from its address, and change back to PyPI once it is formally released. This
+  differs from the decision made before; take care." (Translated from Chinese by Claude.) This replaces the
+  2026-11-26 choice; it is made in its own PR, which changes the plan's "aiida-core and aiida-mlip versions", the
+  dependency and the lock.
 - **The plan's "Not in the first version" says MLIP phonons are out because "aiida-mlip lacks them" (D43).** aiida-mlip
   0.3.0 does lack them, but its main has a phonon calculation through janus-core (`mlip.ph`,
   `aiida_mlip/calculations/phonon.py` at `0a7becb`). When a release that supports aiida-core 2.9 comes, that reason no
   longer holds, and whether MLIP phonons enter is the owner's to decide.
 - **Owner's decision 4** (VASP phonons through aiida-phonopy over aiida-vasp) holds, with the same version caveat.
-- **D17.6 holds.** Every monitor AiiDA and these plugins provide stops the job, so none can be used only to observe.
-  Claude's reading: under D17.6 and the plan's "no monitors of our own", the first version uses no CalcJob monitors,
-  and M21 sets `settings.no_default_monitors` so that `VaspWorkChain` attaches none; S2's note on "M5's monitors, if any
-  are used to observe" then has nothing to apply to. Showing progress from a job's files would need a monitor of our
-  own, which D17.6 rules out until the owner decides otherwise in a new record. The scheduler state AiiDA already
-  records (S9) needs no monitor.
+- **D17.6: overturned in part by the owner.** Every monitor AiiDA and these plugins provide stops the job, so under
+  D17.6 none could be used. Claude read that as no CalcJob monitors in the first version, with `VaspWorkChain`'s
+  defaults switched off. **Owner's answer (2026-11-29):** "Use the built-in ones; killing jobs is allowed." (Translated
+  from Chinese by Claude.) The plugins' own monitors are therefore used, and may stop jobs: `accuracy_stuck` on pw.x
+  jobs (M9) and `VaspWorkChain`'s two defaults (M21). D17.6's "no monitoring code of its own" stands. The plan records
+  it as owner's decision 13, with a Supersedes pair against the spec, and checks the decisions that rest on D17.6.
 - **D22 holds.** Its "directly for CP2K and CASTEP" rests on their plugins having no protocol builders, which is still
   so.
 - **Where the VASP route's POTCARs live: a premise that does not hold for aiida-vasp 5.1.0.** The spec's Concerns ("Users
@@ -322,5 +331,7 @@ Each accepted decision whose facts these checks touch, and whether it still hold
 - **T08-04** stays out of the first version.
 
 Changes to `plan.md` in this PR: the result's file name in "Files that change"; the rows of "Spec items resolved here"
-for D52's tolerances, D53, the code-review checks (CP2K and CASTEP builders), aiida-hyperqueue and the monitoring; and
-hook 4's "Waits" cell.
+for D52's tolerances, D53, the code-review checks (CP2K and CASTEP builders), aiida-hyperqueue and the monitoring;
+hook 4's row and risk 9's; owner's decisions 11 to 13, with M9, M21, "Not in the first version" and the code-review
+candidates following them; and a `Supersedes:` line for the part of D17.6 that decision 13 overturns, with its
+`Superseded by` line in the spec.

@@ -11,6 +11,11 @@ a "candidate" is an item from the code review of 40 agents. Large changes keep t
 this plan has no Decisions section; where the spec leaves a choice to the plan, "Spec items resolved here"
 settles it.
 
+Supersedes: changes/2026-11-25-workbench/spec.md
+
+That spec stands, with the ada spec's changes, except where owner's decision 13 below overturns part of D17.6: jobs
+may be stopped by the monitors a code's AiiDA plugin provides.
+
 ## Context
 
 **Why.** The predecessor runs both editions from one hand-built graph, its local agent loop was never built, and
@@ -98,6 +103,33 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
     agent at the codes and potentials installed on their HPC system (D22)") and replaces the code-review candidate
     "POTCARs on the HPC side"; D22, and "neither the container nor the app may ship ... VASP's POTCAR files", hold on
     their own reasons.
+12. VASP's POTCARs in exports and recordings (2026-11-29; hook 4, risk 9). Proposed by Claude after S8
+    (`spikes/S6a-S9-desk-checks.md`), chosen by the owner: "Agreed."
+    - POTCAR files, which live only in aiida-vasp's PotcarFileData nodes, are never exported: the export leaves out
+      that node type.
+    - A research record with VASP outputs carries the flag "licensed": the export warns the user and does not block.
+      The flag is for the POTCAR headers in every VASP job's retrieved OUTCAR. Whether they are licensed content
+      Claude could not judge (it did not read VASP's licence terms), so the user decides whether to share.
+    - VASP recordings committed to this repository (M21's replay tier) have the POTCAR header blocks removed from
+      OUTCAR, and a check fails on a committed file that contains `VRHFIN`, `TITEL` or `End of Dataset` (M21).
+
+    Claude's reasons: the first rule is not in doubt; for the second, only the user can judge their own licence; for
+    the third, the repository is public and the strict rule costs little.
+13. The plugins' own monitors may stop jobs (2026-11-29). **This overturns part of D17.6** (see Supersedes, above):
+    "No job is killed early" and "but not to stop it" no longer hold for the CalcJob monitors a code's AiiDA plugin
+    provides. Owner, answering S9's finding that every monitor AiiDA and the plugins provide stops the job: "Use the
+    built-in ones; killing jobs is allowed." No further reason recorded.
+    - D17.6's "Goldilocks writes no monitoring code of its own" stands, so monitors of our own stay out of the first
+      version, and D17.6's rejection of "monitors of our own that end a diverging job early" stands.
+    - Claude's reading of "the built-in ones", from S9 (`spikes/S6a-S9-desk-checks.md`): aiida-quantumespresso's
+      `quantumespresso.accuracy_stuck` on pw.x jobs (M9), after which `PwBaseWorkChain`'s handler restarts a
+      relaxation with a smaller `IONS.upscale`; and aiida-vasp's `vasp.stdout` and `vasp.loop_time`, which
+      `VaspWorkChain` attaches by default (M21). aiida-core's `core.always_kill` is a demonstration and is not used.
+    - Premises (AGENTS.md). A stopped job ends with exit 150 (`STOPPED_BY_MONITOR`), which invalidates the cache, so
+      it is never reused (D39 holds). D17's watcher wakes for it as for any job that ends (D17.1 to D17.5 hold).
+      D9.7's repairs follow it: the plugin's handlers first, then at most two repairs computed by code (D9.7 holds).
+      No `VaspWorkChain` handler names exit 150; M21 checks what aiida-core's restart does with it. A monitor input
+      changes a job's hash (S2), so jobs of one kind carry the same monitors, or none hits the other's cache.
 
 **Not in the first version**
 - Adaptive selection and streaming funnels (D8).
@@ -106,8 +138,9 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
 - CP2K phonons; CASTEP phonons until decided (owner's decision 4).
 - Spin-orbit coupling and non-collinear magnetism (fields recorded, nothing computed; hook 1); partially occupied
   structures (a typed "needs ordering" state only; hook 11); charged cells (setting reserved and refused; hook 8).
-- MLIPs other than MACE (D41); MLIP committees (T04-01); a model reviewer at run time (D45); a durable-execution
-  engine (D33); a submission ledger (D17); killing jobs early or monitors of our own (D17.6).
+- MLIPs other than MACE (D41); MLIP committees (T04-01); a model reviewer at run time (D45); a durable-execution engine
+  (D33); a submission ledger (D17); monitors of our own (D17.6; jobs may be stopped only by the plugins' own monitors,
+  owner's decision 13).
 - Canary or smoke runs (T08-06; the AiiDA dry run and the wizard's test job stay); packing small jobs (T08-04);
   reverting a task; resource estimates calibrated on past runs (allowed by D22, later).
 - Our tools over MCP (roadmap) and outside MCP servers as tools (Open); installing DFT codes (D47); shipping VASP,
@@ -462,21 +495,20 @@ yet reconciled at start-up shows as "checking"; a job that ends while the server
 forced update with a renamed node goes to "needs check". Waits on S2, S3, S4.
 
 **M9 Quantum ESPRESSO routes and task 1** (categories 1, 2). Routes through aiida-quantumespresso: SCF
-(PwBaseWorkChain), relaxation (PwRelaxWorkChain), bands (PwBandsWorkChain), DOS and PDOS, phonons by DFPT (ph.x →
-q2r.x → matdyn.x), convergence scans. Builders are made from goldilocks-dft's QE plugin-shaped tables (dependency
-2); **if that is late**, an interim route parses goldilocks-core's native input with the plugin's own parser, with
-no translation logic of ours, removed in M20. Pseudopotential families from goldilocks-dft's pinned files; an AiiDA
-dry run before the card, the card showing the resolved inputs; the DFT check list; D52 for QE (active on real runs
-once records carry per-site spins, dependency 4); D53 labels for QE; Post Analysis calcfunctions wrapping the shared functions (ada D11) and renderers; a
-report with code-rendered tables and the D46 number checker; the task 1 recipe and the public cross-check set (QE
-now); QE as a registry entry (rule set, plugin and workchain, parser, version, licence note, routes marked
-implemented, validated or not integrated). Implements D8 task 1, D9.1, D9.7, D22, D36, D37, D46, D52, D53. Hooks
-1, 2, 3, 8, 13, 16, 17, 20. Proof: D22/D37 round trip and the plumbing allowlist; replay tier for pw.x and ph.x;
-D52, D53 and D46 tests; A3's reader and aiida-quantumespresso's parser give the same values on the recorded outputs;
-a step stopped after D9.7's two repairs puts its task in the jobs tab's *needs you*;
-task 1 end to end on the replay tier in CI; one real cluster run by the owner. Waits on S3,
-S6a.
-
+(PwBaseWorkChain), relaxation (PwRelaxWorkChain), bands (PwBandsWorkChain), DOS and PDOS, phonons by DFPT (ph.x → q2r.x
+→ matdyn.x), convergence scans. Builders are made from goldilocks-dft's QE plugin-shaped tables (dependency 2); **if
+that is late**, an interim route parses goldilocks-core's native input with the plugin's own parser, with no translation
+logic of ours, removed in M20. Pseudopotential families from goldilocks-dft's pinned files; an AiiDA dry run before the
+card, the card showing the resolved inputs; aiida-quantumespresso's `accuracy_stuck` monitor on pw.x jobs (owner's
+decision 13); the DFT check list; D52 for QE (active on real runs once records carry per-site spins, dependency 4); D53
+labels for QE; Post Analysis calcfunctions wrapping the shared functions (ada D11) and renderers; a report with
+code-rendered tables and the D46 number checker; the task 1 recipe and the public cross-check set (QE now); QE as a
+registry entry (rule set, plugin and workchain, parser, version, licence note, routes marked implemented, validated or
+not integrated). Implements D8 task 1, D9.1, D9.7, D22, D36, D37, D46, D52, D53. Hooks 1, 2, 3, 8, 13, 16, 17, 20.
+Proof: D22/D37 round trip and the plumbing allowlist; replay tier for pw.x and ph.x; D52, D53 and D46 tests; A3's reader
+and aiida-quantumespresso's parser give the same values on the recorded outputs; a step stopped after D9.7's two repairs
+puts its task in the jobs tab's *needs you*; task 1 end to end on the replay tier in CI; one real cluster run by the
+owner. Waits on S3, S6a. 
 **M10 Agent container** (category 3). Node build stage, slim uv Python 3.12, non-root, goldilocks-dft in its own
 environment (enumlib only while it still needs it); compose with 127.0.0.1, token, `cap_drop: [ALL]`,
 `no-new-privileges`, read-only root where possible; `images.yml` builds on PRs, pushes on `main` and owner tags;
@@ -570,8 +602,8 @@ ddmms/goldilocks. Proof: e2e parity first; the owner switches and rehearses the 
   over aiida-vasp with supercell and displacement settings from goldilocks-dft and NAC from aiida-vasp's Born charges
   and dielectric tensor (S7 as a real test, compared with QE's LO-TO splitting as a difference); S8's rule (no POTCAR
   content in exports); POTCARs from the local library path the user sets (owner's decision 11), imported into the AiiDA
-  profile, with substitutions shown on the card; aiida-vasp's handlers (custodian a reference only); a non-collinear
-  executable allowed.
+  profile, with substitutions shown on the card; aiida-vasp's handlers (custodian a reference only) and its two default
+  monitors (owner's decision 13); a non-collinear executable allowed.
 - **M22 CP2K through aiida-cp2k**: inputs from goldilocks-dft's plugin-shaped tables, validated against
   `Process.spec()`; D52 per S6c, or "not checked"; **no phonon route** (owner's decision 4).
 - **M23 CASTEP through aiida-castep**: as M22; its phonon route is decided when CASTEP is built (owner's decision
@@ -597,7 +629,7 @@ M3 · ada D1 to D11: `changes/2026-11-26-ada/plan.md`.
 | 6 | **Security**: local server, sandbox (Seatbelt is deprecated by Apple; network allowed by default widens what a skill can send out), shared chat, container, supply chain | M2, M10, M12, M18 | M2 security tests; D29 tests on macOS and Linux; skills only from Goldilocks or sources the user adds (D5), enabled one by one (D30); owner key in chat; container defaults; locks, checksums, dependabot |
 | 7 | **MACE install and speed on Macs** | M11, M17 | S5; CPU float64 default; isolated janus environment; install progress |
 | 8 | **Privacy of D7 data and LangSmith** | M16 | private data only in ddmms/goldilocks; evaluators run locally; hashed leak check in CI; inputs hidden in private traces; owner holds the key; shipped builds never trace |
-| 9 | **Licences** of carried and ported code and third-party assets | M3, M4, M9, M21 | NOTICE and its check; ported goldilocks-core files cite their commit; phonon viewer and third-party logos dropped; CompMat-Bench and GENIUS strings fetched at test time; VASP replay recordings checked for POTCAR content before commit |
+| 9 | **Licences** of carried and ported code and third-party assets | M3, M4, M9, M21 | NOTICE and its check; ported goldilocks-core files cite their commit; phonon viewer and third-party logos dropped; CompMat-Bench and GENIUS strings fetched at test time; VASP replay recordings committed without OUTCAR's POTCAR header blocks, and a check that fails on `VRHFIN`, `TITEL` or `End of Dataset` (owner's decision 12) |
 | 10 | **Caching pitfalls** | M5, M9 | S2, S3; version in `prepend_text`; "reused from" on cards; retries that must not reuse a failure turn caching off |
 | 11 | **Signing and notarisation** | M17 | ad hoc internally; Developer ID once the membership exists |
 | 12 | **Two DFT GUIs drift** | M4 | settings forms from capabilities (owner's decision 9); ported cards accepted as a known cost (D18) |
@@ -814,7 +846,8 @@ and CACTUS are used only where another system supplies a code pointer (code-revi
   guess; matsim-agents' method signature and replay tier; validation before submission as the dry run; POTCARs from a
   local library path the user sets (owner's decision 11; was "on the HPC side through goldilocks-dft"); MDCrow's round
   trip with non-default values. No: keyword validation against installed versions, parameter bases, INCAR patching and
-  accuracy floors (all goldilocks-dft's; it holds the one input writer); in-flight monitors (D17.6).
+  accuracy floors (all goldilocks-dft's; it holds the one input writer); in-flight monitors of our own (D17.6; the
+  plugins' own are used, owner's decision 13).
 - *MLIP.* Used: matsim-agents' bootstrap gate; OpenClaw's admission rules; El Agente's hull with references relaxed
   by the same MLIP; MatBrain's sanity checks made to fail and its one-functional-family hull; model cards; device
   selection as a design. No: committee gates (T04-01); a resident service (D43).
@@ -852,7 +885,7 @@ Data fields and interface shapes only; anything needing new UI, a new parser, a 
 | 1 | method signature on every value | all fields (SOC and dispersion off/none), the comparison rule (same signature: values; different: trends and differences, never values), a production/rehearsal label | M9 | full signature from goldilocks-dft (9) |
 | 2 | every magnetic ordering kept | energy per formula unit, label, initial and final moments with unit and integration method, D52 mark, symmetry, same settings for all orderings | M9, M16 | cell mapping, spin space group (4, 20) |
 | 3 | expensive outputs kept | force constants, dielectric tensor and Born charges, stress tensors, ionic steps, DOS arrays as typed outputs; remote folders kept; an energy-volume field shape | M5, M9 | equations of state (T01-08) |
-| 4 | research record ready for export | header fields, UUIDs, licensed/private flags | M7 | the owner, on S8's facts: whether the POTCAR headers in every VASP job's retrieved OUTCAR count as licensed content; POTCAR files themselves are only in aiida-vasp's PotcarFileData nodes, never exported (`spikes/S6a-S9-desk-checks.md`) |
+| 4 | research record ready for export | header fields, UUIDs, licensed/private flags | M7 | — (owner's decision 12: POTCAR files never exported; records with VASP outputs flagged "licensed", a warning at export) |
 | 5 | usage accounting; HPC only through AiiDA | model counters, job tags, requested beside used resources, empty estimate field, limits as data, templates with a per-user part, open transport options, resumable "cannot authenticate", CalcJob import as the only route in | M2, M5 | accounting confirmed on the target cluster (owner, live) |
 | 6 | generic D16 harness | named versioned rules, any number of arms, fixed labels, pre-registered metric, pluggable reference, comparator | M15 | — |
 | 7 | one value record | evidence kind, empty uncertainty, accuracy target | M1 | — |
@@ -888,7 +921,7 @@ Data fields and interface shapes only; anything needing new UI, a new parser, a 
 | D39 caching pitfalls | version in the Code's `prepend_text`, one Code per version; "reused from" on cards and in the record; retries after environmental failures turn caching off for themselves; S2 lists invalidating exit codes | no |
 | D41 MACE per platform | CPU float64 default on macOS; MPS float32 only if S5 shows agreement within the check tolerances (S5 measured the differences, but M11's check tolerances do not exist yet, so this stays open; MPS also needs a float32 copy of the checkpoint); CPU wheels in the container (S5: PyTorch's CPU index); isolated janus environment if S5 allows (S5: it works if the Code clears `PYTHONPATH`); weights checksummed at first launch (S5: the downloaded checkpoints can be; a float32 copy made on the user's machine is the same file each time on one platform, so its digest would be pinned per platform) (`spikes/S5-aiida-mlip-mace.md`) | no |
 | D43 how checks are written | check kinds in code, tested, with ID and version, reading AiiDA data only; thresholds as registry data with units and sources; outcomes passed, failed, not checked, insufficient data, check error (the last three of failed/insufficient/error block the step); derived values from calcfunctions | no |
-| D52 tolerances | a site collapsed if \|m\| < max(0.1 µB, 0.1·\|m₀\|); flipped if its sign differs after one allowed global flip; "kept" if none collapsed or flipped; an ending matching another ordering is named but still left out; "not checked" when the plugin gives no per-site moments; rule and values recorded with each check; S6a/S6b calibrate. S6a, a desk check, gave QE's reading: µB per site, integrated over a sphere of radius R per species, to 1e-4 µB, from aiida-quantumespresso's `output_trajectory`, with no unit stored; it could not calibrate, which waits for real QE runs (M9) (`spikes/S6a-S9-desk-checks.md`) | no (category 1 PR) |
+| D52 tolerances | a site collapsed if \|m\| < max(0.1 µB, 0.1·\|m₀\|); flipped if its sign differs after one allowed global flip; "kept" if none collapsed or flipped; an ending matching another ordering is named but still left out; "not checked" when the plugin gives no per-site moments; rule and values recorded with each check; S6a/S6b calibrate. S6a, a desk check, gave QE's reading: µB per site, integrated over a sphere of radius R per species, to 1e-4 µB, from aiida-quantumespresso's `output_trajectory`, with no unit stored; it could not calibrate; the owner chose (2026-11-29) to calibrate on real QE runs in M9 (`spikes/S6a-S9-desk-checks.md`) | no (category 1 PR) |
 | D53 polar detection and VASP hand-over | goldilocks-dft's rule decides (dependency 15); Workbench proposal: a gap, at least two elements, largest \|Z*\| > 0.1 e; VASP: a calcfunction builds aiida-phonopy's NAC parameters (units, cell frame, atom order, neutrality sum rule, symmetrised), tested against QE's LO-TO splitting on the same structure as a difference. S7: no unit conversion and no transpose; vasprun.xml's `epsilon`, never `epsilon_ion`; the Born-charge run on the StructureData of aiida-phonopy's `get_primitive_cell()`, checked against it, since aiida-phonopy checks only the atom count; aiida-phonopy 1.8.0 does not install beside aiida-mlip 0.3.0 (1.2.1 does, with the same contract), to be settled before M21 (`spikes/S6a-S9-desk-checks.md`) | threshold: in D18's record |
 | Phonon route for task 1 | QE DFPT; VASP finite displacements through aiida-phonopy with settings from goldilocks-dft; CP2K none; CASTEP decided when built | decided (owner's decision 4) |
 | Where parameters become plugin inputs | goldilocks-dft returns plugin-shaped plain data; the Workbench only builds builders from it (owner's decision 5); interim QE parse route only if dependency 2 is late | decided |
@@ -912,5 +945,5 @@ Data fields and interface shapes only; anything needing new UI, a new parser, a 
 | aiida-hyperqueue (T08-04) | S9's written evaluation (`spikes/S6a-S9-desk-checks.md`): 0.4.0, early by its own README, Slurm only, a HyperQueue server on a login node; T08-04 stays out of the first version | no |
 | Developer skill | `docs/developer/`, pointed to from `AGENTS.md` | no |
 | Retry list (code-review decisions-log row 81) | SCF: handler, then mixing, steps or diagonalisation; ionic step limit: more steps; wall time and memory: more resources within caps; imaginary modes and orderings not kept: always the user; MLIP: more steps within range, else the step fails; at most two options per step, as LLM values (dependency 8) | no |
-| Monitoring available (code-review decisions-log row 90) | S2 and S9 list it; observe only. S9: every monitor AiiDA and the plugins provide stops the job, so none is used (Claude's reading of D17.6), and M21 sets `settings.no_default_monitors`, without which aiida-vasp's `VaspWorkChain` attaches two (`spikes/S6a-S9-desk-checks.md`) | no |
+| Monitoring available (code-review decisions-log row 90) | S2 and S9 list it. S9: every monitor AiiDA and the plugins provide stops the job (`spikes/S6a-S9-desk-checks.md`). The plugins' own are used and may stop jobs (owner's decision 13, overturning part of D17.6): `quantumespresso.accuracy_stuck` on pw.x jobs (M9) and `VaspWorkChain`'s two defaults (M21); none of our own | decided (owner, 2026-11-29) |
 | If 27B falls short | not decided; the owner decides after E2 | yes |
