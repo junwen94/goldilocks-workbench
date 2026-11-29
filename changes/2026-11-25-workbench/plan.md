@@ -406,73 +406,119 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
     repository's DFT GUI (D12) is the one GUI for it. goldilocks-core 0.3.3's GUI stays published, frozen with it. This
     takes up the option D18 rejected, "core drops its GUI and becomes an engine only", with the cost D18 recorded for
     it: "users who install only core would lose the GUI". It is dft D13 in goldilocks-dft's spec, still a draft
-    (junwen94/goldilocks-dft#2, branch `dft/spec`, `e61865f`). The owner chose it there from three options that
-    Claude laid out (a GUI after the engine, in a later 0.x release, which Claude recommended; a GUI in 0.1.0; no GUI),
-    and chose that this plan records the overturning now. No reason of the owner's recorded.
+    (junwen94/goldilocks-dft#2, read at `d97f296`). The owner chose it there from three options that Claude laid out
+    (a GUI after the engine, in a later 0.x release, which Claude recommended; a GUI in 0.1.0; no GUI), and chose that
+    this plan records the overturning now. No reason of the owner's recorded.
     - Premises (AGENTS.md):
-      - D18.3 still holds, on its recorded reason (it answers the owner's question): there is still nothing to embed.
+      - D18.3 still holds, on Claude's reading: there is nothing to embed, and D12's part 2 (the owner's call) had
+        already chosen not to embed. Its recorded reason, the answer "It already is" to the owner's question "can't
+        the frontend be included in goldilocks-core?", now describes goldilocks-core 0.3.3 only.
       - D12 still holds, on the owner's choice (part 1 proposed by Claude; part 2 the owner's call; no reason of the
         owner's recorded). Its Revisit-if ("this repository's DFT GUI and core's own drift apart, or keeping this GUI
         in step with core's capabilities costs more than mounting core's GUI would") can no longer be met through
-        goldilocks-dft, which has no GUI to drift from or to mount; goldilocks-core 0.3.3's GUI is frozen.
+        goldilocks-dft, which has no GUI to drift from or to mount.
       - D18's Revisit-if ("the two DFT GUIs drift apart in ways users notice"), the spec's Concern "Two DFT GUIs" and
-        risk 12 lose their second GUI: goldilocks-core 0.3.3's does not change, and goldilocks-dft has none. Risk 12
-        is marked resolved.
-      - Decision 9 still holds, on the owner's choice (no reason recorded). Its "so both GUIs always show the same
-        settings" loses its second GUI; settings forms generated from goldilocks-dft's published capabilities still
-        keep this GUI in step with goldilocks-dft. The structure, magnetic-orderings and bundle cards are still ported
-        from goldilocks-core's `web/`, frozen at the commit each ported file cites (AGENTS.md, rule 1).
-      - Decision 23's premises that D18.2 and risk 12 still hold no longer hold.
+        risk 12 lose a second GUI that is kept in step: goldilocks-core 0.3.3's stays published but frozen, and
+        goldilocks-dft has none. Risk 12 is resolved as a maintenance risk. goldilocks-core 0.3.3's frozen GUI, which
+        the predecessor's site embeds until M19 (D13.2), will differ from this one once the pin moves (Claude's
+        reading); risk 12 says so.
+      - Decision 9 still holds, on the owner's choice (no reason recorded). Its stated purpose, "so both GUIs always
+        show the same settings", has no second GUI to serve. Settings forms generated from goldilocks-dft's published
+        capabilities still keep this GUI in step with goldilocks-dft (Claude's reading). The structure,
+        magnetic-orderings and bundle cards are still ported from goldilocks-core's `web/`, frozen at the commit each
+        ported file cites (AGENTS.md, rule 1), and move to goldilocks-dft's data with the pin (decision 27).
+      - Decision 23's premises that D18.2 and risk 12 still hold, and its lines on D18.3's reason, the
+        component-library build and the name clash in goldilocks-dft, no longer hold: goldilocks-dft has no `web/`
+        (dft D4, D13).
 27. What goldilocks-dft's draft spec changes for this plan (2026-11-29). The owner chose, in goldilocks-dft's spec
-    (junwen94/goldilocks-dft#2, a draft at `e61865f`), how goldilocks-dft is written, its API and its first release,
-    and chose that this plan records what follows from them now. dft D4: the owner's calls, against Claude's
-    recommendations for its parts 1 to 3; dft D8 and D9: Claude's proposals, chosen by the owner. No reason of the
-    owner's recorded.
+    (junwen94/goldilocks-dft#2, a draft, read at `d97f296`), how goldilocks-dft is written, its API, its first release
+    and its scope, and chose that this plan records what follows from them now. dft D4: the owner's calls, against
+    Claude's recommendations for its parts 1 to 3, and Claude's recommendations, chosen by the owner, for parts 4 and
+    5. dft D6 to D9, D11, D12 and D14 to D19: Claude's proposals, chosen by the owner. dft D10: the owner's call,
+    against Claude's recommendation to move the ranking to this repository. No reason of the owner's recorded. Where
+    this plan has to choose, the choice is marked as Claude's reading.
     - **The pin (dft D9).** goldilocks-dft 0.1.0 is aimed at M9: Quantum ESPRESSO through its new API, with rows 2, 4
-      to 9, 11 (its warning) and 15. This repository moves its pin from goldilocks-core 0.3.3 to goldilocks-dft 0.1.0
-      as M9's first step, with its client and its fixtures. If 0.1.0 is not released when M9 starts, M9 runs on
-      goldilocks-core 0.3.3 with row 2's fallback, as the plan already allows, and the pin moves when 0.1.0 comes
-      (Claude's reading of "when exactly is for its plan"). Until the pin moves, rows 2 to 20 take their "If late"
-      column; Ada pins goldilocks-core 0.3.3, and A-1 to A-3 keep their fallbacks. This settles the timing decision 23
-      left open; row 21 says so.
+      to 9, 11 (its warning) and 15. The pin moves from goldilocks-core 0.3.3 to goldilocks-dft before M9 (dft D9),
+      in a PR of its own as soon as 0.1.0 is released (Claude's reading of "when exactly is for its plan"). If 0.1.0
+      is not released when M9 is due, that meets dft D9's Revisit-if ("M9 arrives before 0.1.0 is ready") and goes to
+      the owner: row 2's fallback covers pw.x inputs without a Hubbard U or a band path only (S3), so M9's bands, DOS,
+      phonon and +U parts would wait for 0.1.0. Until the pin moves, rows 2 to 20 take their "If late" column, and
+      "goldilocks-dft" in M3 to M8 and in the ada plan's A1 to A5 means goldilocks-core 0.3.3. This settles, for the
+      owner, the timing decision 23 left open (before M9); the exact step is Claude's reading.
+    - **What moves with the pin.** The client, written against the new API (dft D8); the DFT module's error and draft
+      handling; the review, bundle and magnetic-orderings cards and the settings-form generator (decision 9);
+      Structure Builder's orderings; M5's pseudopotential families and resource estimate; M6's list of settings; the
+      recorded fixtures and the replay tier's recordings, made again against goldilocks-dft, whose outputs may differ
+      (dft D4); and goldilocks-dft's recorded responses, which join `tools/checks/budgets.py`'s corpus so that the
+      output cap's estimate is checked on them (decision 22). What did not move before M9 moves in M20.
+    - **Ada (open: a question for the owner).** Ada's first version, A1 to A5, comes before M5 and submits
+      goldilocks-core 0.3.3's bundle (dft D9's known cost). This repository has one pin and one client (M3). When the
+      pin moves, Ada moves with it, and A4's bundle handling (the manifest and sha256 checks, the `job` record on the
+      card, the fetch list, A-2's mapping, A-3's drift test) moves onto goldilocks-dft's bundle, designed anew (dft
+      D8, D11), unless the owner chooses that Ada keeps a second pin on goldilocks-core 0.3.3. A-1 now states the need
+      without naming an engine.
     - **The API (dft D8).** goldilocks-dft's HTTP API is designed anew, published as OpenAPI with typed errors, and
-      goldilocks-core's 0.3.x API is not kept. Row 1 now describes goldilocks-core 0.3.3, which is frozen and so stays
-      as it is. M3 carries the goldilocks-core 0.3.3 client with its version gate, and the goldilocks-dft client is
-      written against the new API when the pin moves. The ada plan's A-1 likewise describes goldilocks-core 0.3.3's
-      bundle; goldilocks-dft's is designed with its new API (dft D11). That is Claude's reading in dft D8, for the
-      owner to confirm at goldilocks-dft's gate 2.
-    - **Written anew (dft D4).** No file comes from goldilocks-core or goldilocks-ml. goldilocks-dft's outputs may
-      differ from goldilocks-core 0.3.3's, each difference a category-1 change, so this repository records its
-      fixtures against goldilocks-dft when the pin moves. Decision 23's reading that goldilocks-ml's code "is carried
-      in rather than moved" no longer holds.
-    - **The command (dft D6).** goldilocks-dft starts as `goldilocks-dft`, not `goldilocks`; the carried starter
-      starts goldilocks-core 0.3.3 until the pin moves, then goldilocks-dft.
+      goldilocks-core's 0.3.x API is not kept. Row 1's "keep the 0.3.x HTTP API" stood for every 0.3.3 capability the
+      Workbench uses. dft D8 designs the new API for rows 1 to 21 and A-1 to A-3, and dft D16 meets row 1 and A-1 "by
+      their counterparts in the new API", so row 1 now lists those capabilities as needs, which goldilocks-core 0.3.3
+      meets until the pin moves.
+    - **Written anew (dft D4).** No file comes from goldilocks-core or goldilocks-ml, and goldilocks-dft's outputs may
+      differ from goldilocks-core 0.3.3's, each difference a category-1 change. Decision 23's reading that
+      goldilocks-ml's code "is carried in rather than moved" no longer holds.
+    - **The command and the server (dft D6, D19).** goldilocks-dft's command is `goldilocks-dft`, not `goldilocks`.
+      Its first version runs as a local, single-user server that listens on localhost and requires a token generated
+      at each launch, as D21.6 does here. The carried starter runs goldilocks-core 0.3.3 until the pin moves, then
+      `goldilocks-dft`, passing or reading that token.
+    - **Scope and goldilocks-core's open work (dft D16, D17).** goldilocks-dft's first version covers rows 1 to 21 and
+      A-1 to A-3; row 22's MCP and row 23 come later. Nothing of goldilocks-core's open work is carried: #308 and #310
+      (dependency 4) and #258 (dependency 5, widened to row 8) are design inputs, and #302 to #304 (dependency 22)
+      come later. That answers decision 23's premise that goldilocks-dft's records decide how dependencies 4, 5 and 22
+      are met. junwen94/goldilocks-workbench#24 joins goldilocks-dft's first version when this list adds it.
     - Premises (AGENTS.md):
       - D18.1 and D18.4 still hold, on the owner's calls (no reason recorded): goldilocks-dft succeeds goldilocks-core
         as a new package, and goldilocks-ml is no longer a separate dependency; its ML lives in goldilocks-dft,
         written anew.
       - D22 still holds, on the owner's choice: all four codes are in the first version. VASP, CP2K and CASTEP come in
         goldilocks-dft 0.x releases before M21, M22 and M23, each with a goldilocks-dft record of its own (dft D14),
-        which is not D22's staging.
+        which is not D22's staging; each of those milestones starts by moving the pin to that release.
       - D37 still holds, on the owner's call (no reason recorded): every input setting still comes through
         goldilocks-dft. M9's round-trip and D37 tests run against goldilocks-dft once the pin moves (Claude's
         reading).
-      - M20 ("the interim parse route, if it was used, is removed") still holds: if 0.1.0 is out when M9 starts, the
-        interim route is never used and M20 has nothing left to remove (Claude's reading).
-      - Owner's decision 5 ("goldilocks-dft generates parameters; it does not execute") still holds, on the owner's
-        words. goldilocks-dft keeps its mMACE ranking of magnetic orderings as advice, outside plans and AiiDA's
-        record (dft D10), and a plan step that ranks orderings (D7's step 4) runs through aiida-mlip (D43; Claude's
-        reading in dft D10).
-      - ada D5.5 and AGENTS.md's rule 6 still hold: goldilocks-dft keeps writing the bundle and `submit.sh` that Ada
-        submits (dft D11).
+      - Owner's decision 5 ("goldilocks-dft generates parameters; it does not execute") still holds in a narrower
+        sense (Claude's reading, from dft D10 and dft's Concern "Runs nothing"): goldilocks-dft runs no calculation
+        that enters a plan or AiiDA's record, but it does run its mMACE ranking of magnetic orderings, as advice (dft
+        D10). dft D10's known cost, Claude's: it "sits uneasily with 'it does not execute'". The plan's "returns plain
+        data and runs nothing" is read that way. The magnetic-orderings card labels that ranking as advice, and its
+        energies never enter a result, the D36 record, hook 2 or D52's ranking.
+      - A plan step that ranks orderings (D7's step 4) runs through aiida-mlip, as D43 has it (on the owner's reason,
+        "If all our calculations go through AiiDA, AiiDA's own database stores this", and on Claude's reasons). That
+        is Claude's reading in dft D10, and it is not checked: goldilocks-core ranks on a magnetic MACE (mMACE), S5
+        ran non-magnetic MACE only, and D41 names MACE through janus-core (on Claude's reasons; the owner's "at this
+        stage we only plan to use MACE", no reason recorded). M11 checks that aiida-mlip or janus-core can relax
+        magnetic moments; if neither can, D43's Revisit-if ("aiida-mlip lacks what the five tasks need") is met.
+      - ada D5.5 still holds, on Claude's reasons (ada D5: Claude's proposal, to which the owner did not object), and
+        AGENTS.md's rule 6 on D37 (the owner's call): Ada's first version submits goldilocks-core 0.3.3's bundle, and
+        goldilocks-dft keeps writing the bundle and `submit.sh` once the pin moves (dft D11).
+      - D13.2 still holds, on Claude's reasons, chosen by the owner (the simplest path; its rollback is written down).
+        Chat's parity (M18) is checked with end-to-end specs and fixtures recorded against goldilocks-dft, and the
+        switch (M19) also changes the DFT engine from goldilocks-core 0.3.3 to goldilocks-dft, whose values may differ
+        (dft D4). M19's notes say so; risk 13 too.
+      - D20 still holds, on the owner's call ("a container as well, and an app as well"; no further reason recorded):
+        the image and the app run goldilocks-dft in its own environment, with the command `goldilocks-dft`.
       - D21 still holds, on Claude's reasons, chosen by the owner (the app stays small; the backend updates without a
         new app download): goldilocks-dft's ML inference, with torch, is in its base install (dft D12), which D21's
-        long first launch and row 3 already cover.
-      - D44 still holds, on Claude's reasons, chosen by the owner (no draft applies by itself). The question decision
-        23 left to goldilocks-dft's records is answered there: goldilocks-dft's change sets its first rules, and D44's
-        "change only through D16's rule studies" governs changes after release (dft D15). goldilocks-dft carries the
-        owner's decisions in goldilocks-core #305 (AFLOW's d-block U values among them); those are VASP PAW values, so
-        under Quantum ESPRESSO they carry row 11's warning (dft D15).
+        long first launch already covers, and its `/ready` reports the download of the models' weights from PSDI
+        (dft D18), as row 3 asks.
+      - D16 still holds, on Claude's reasons, chosen by the owner (Goldilocks's main line; a ready baseline; results
+        that improve the rules directly); its baseline is now goldilocks-dft's first rules (dft D15).
+      - D44 still holds, on Claude's reasons, chosen by the owner (changes that applied by themselves would make the
+        agent's behaviour drift between runs). The question decision 23 left to goldilocks-dft's records is answered
+        there: goldilocks-dft's change sets its first rules, and D44's "change only through D16's rule studies"
+        governs changes after release (dft D15). goldilocks-dft carries the owner's decisions in goldilocks-core #305
+        (AFLOW's d-block U values among them); those are VASP PAW values, so under Quantum ESPRESSO they carry row 11's
+        warning (dft D15).
+      - AGENTS.md's rules 2 and 6 and REVIEW.md's item 5 name goldilocks-dft as the source of physics values and DFT
+        settings; until the pin moves that source is goldilocks-core 0.3.3, and they now say so.
 
 **Not in the first version**
 - Adaptive selection and streaming funnels (D8).
@@ -580,7 +626,7 @@ docs/developer/                        adding a tool or recipe, with a developer
 | goldilocks-chat | chat server, chat profile, retention | goldilocks-workbench | all of the above, any shell |
 | goldilocks-ada | Ada server, Ada profile, the `slurm` module (ada D5) | goldilocks-workbench | goldilocks_chat, goldilocks_agent, deepagents, aiida and its plugins, MLIP packages; no shell (ada D8, ada D10) |
 | goldilocks-agent | Deep Agents, planner, executor, watcher, AiiDA and MLIP modules, Post Analysis as calcfunctions over the shared functions (ada D11), skills, sandbox | goldilocks-workbench, deepagents, aiida-core 2.9 (pinned in PR 2, before S2; see below), aiida-quantumespresso, aiida-pseudo, aiida-mlip from its main branch at `0a7becb` (see below); later aiida-vasp, aiida-cp2k, aiida-castep, aiida-phonopy | goldilocks_chat, goldilocks_ada; goldilocks_core/goldilocks_dft (HTTP only) |
-| goldilocks-dft | not in this repository; own environment and process; returns plain data, including plugin-shaped tables; imports no AiiDA (owner's decision 5) | — | — |
+| goldilocks-dft | not in this repository; own environment and process; returns plain data, including plugin-shaped tables; imports no AiiDA (owner's decision 5); its mMACE ranking is advice (owner's decision 27) | — | — |
 
 **aiida-core and aiida-mlip versions (PR 2, 2026-11-26; aiida-mlip changed on 2026-11-29)**
 
@@ -699,8 +745,8 @@ under `changes/2026-11-25-workbench/spikes/`. A spike result that contradicts a 
 milestones and goes to the owner as a new record.
 
 **Gates**: S1 before M2's model layer is final and before M6; S2 before M5; S2, S3 and S4 before M8; S5 before
-M11; M9 end to end on the replay tier before M10's first image; M18's parity before M19; goldilocks-dft deliveries
-before M20–M23; M2 before A1, M3 and M4 before A2, S10 before A4 and A5 (ada plan). If the first version cannot carry all five tasks, M15 (task 4) moves later first (D8); if four
+M11; M9 end to end on the replay tier before M10's first image; M18's parity before M19; goldilocks-dft 0.1.0 before M9
+(owner's decision 27; if it is late, the owner decides) and its later releases before M20–M23; M2 before A1, M3 and M4 before A2, S10 before A4 and A5 (ada plan). If the first version cannot carry all five tasks, M15 (task 4) moves later first (D8); if four
 codes delay it, codes are staged with VASP first (D22).
 
 ### Phase 0: foundations
@@ -886,18 +932,20 @@ yet reconciled at start-up shows as "checking"; a job that ends while the server
 forced update with a renamed node goes to "needs check". Waits on S2, S3, S4.
 
 **M9 Quantum ESPRESSO routes and task 1** (categories 1, 2). Routes through aiida-quantumespresso: SCF
-(PwBaseWorkChain), relaxation (PwRelaxWorkChain), bands (PwBandsWorkChain), DOS and PDOS, phonons by DFPT (ph.x → q2r.x
-→ matdyn.x), convergence scans. First, the pin moves to goldilocks-dft 0.1.0, with its client and fixtures (owner's
-decision 27). Builders are made from goldilocks-dft's QE plugin-shaped tables (dependency 2); **if that is late**, an interim route parses goldilocks-core's native input with the plugin's own parser, with no translation
-logic of ours, removed in M20. Pseudopotential families from goldilocks-dft's pinned files; an AiiDA dry run before the
-card, the card showing the resolved inputs; aiida-quantumespresso's `accuracy_stuck` monitor on pw.x jobs (owner's
-decision 13); the DFT check list; D52 for QE (active on real runs once records carry per-site spins, dependency 4); D53
-labels for QE; Post Analysis calcfunctions wrapping the shared functions (ada D11) and renderers; a report with
-code-rendered tables and the D46 number checker; the task 1 recipe and the public cross-check set (QE now); QE as a
-registry entry (rule set, plugin and workchain, parser, version, licence note, routes marked implemented, validated or
-not integrated). Implements D8 task 1, D9.1, D9.7, D22, D36, D37, D46, D52, D53. Hooks 1, 2, 3, 8, 13, 16, 17, 20.
-Proof: D22/D37 round trip and the plumbing allowlist; replay tier for pw.x and ph.x; D52, D53 and D46 tests; A3's reader
-and aiida-quantumespresso's parser give the same values on the recorded outputs; a step stopped after D9.7's two repairs
+(PwBaseWorkChain), relaxation (PwRelaxWorkChain), bands (PwBandsWorkChain), DOS and PDOS, phonons by DFPT (ph.x →
+q2r.x → matdyn.x), convergence scans. The pin has moved to goldilocks-dft 0.1.0 before M9 (owner's decision 27).
+Builders are made from goldilocks-dft's QE plugin-shaped tables (dependency 2); **if 0.1.0 is late**, the owner
+decides (dft D9's Revisit-if), and an interim route parses goldilocks-core's native input with the plugin's own
+parser, with no translation logic of ours, for pw.x inputs without a Hubbard U or a band path only (S3), removed in
+M20. Pseudopotential families from goldilocks-dft's pinned files; an AiiDA dry run before the card, the card showing
+the resolved inputs; aiida-quantumespresso's `accuracy_stuck` monitor on pw.x jobs (owner's decision 13); the DFT
+check list; D52 for QE (active on real runs once records carry per-site spins, dependency 4); D53 labels for QE; Post
+Analysis calcfunctions wrapping the shared functions (ada D11) and renderers; a report with code-rendered tables and
+the D46 number checker; the task 1 recipe and the public cross-check set (QE now); QE as a registry entry (rule set,
+plugin and workchain, parser, version, licence note, routes marked implemented, validated or not integrated).
+Implements D8 task 1, D9.1, D9.7, D22, D36, D37, D46, D52, D53. Hooks 1, 2, 3, 8, 13, 16, 17, 20. Proof: D22/D37 round
+trip and the plumbing allowlist; replay tier for pw.x and ph.x; D52, D53 and D46 tests; A3's reader and
+aiida-quantumespresso's parser give the same values on the recorded outputs; a step stopped after D9.7's two repairs
 puts its task in the jobs tab's *needs you*; task 1 end to end on the replay tier in CI; one real cluster run by the
 owner. Waits on S3, S6a.
 
@@ -989,9 +1037,11 @@ CI and on live qwen when the owner runs them; D3's two fixes; the D35 test; anot
 ddmms/goldilocks. Proof: e2e parity first; the owner switches and rehearses the rollback.
 
 ### Phase 7: the other codes, as goldilocks-dft delivers them (none blocks chat)
-- **M20 QE through goldilocks-dft's plugin-shaped tables**: the interim parse route, if it was used, is removed.
+- **M20 QE through goldilocks-dft's plugin-shaped tables**: if M9 ran on goldilocks-core 0.3.3, the pin moves (owner's
+  decision 27: the client, the fixtures, the replay recordings) and the interim parse route, if it was used, is removed.
   Proof: the same round-trip and D37 tests, unchanged.
-- **M21 VASP through aiida-vasp**: S6b (VASP per-site moments); phonons by finite displacements through aiida-phonopy
+- **M21 VASP through aiida-vasp**: first, the pin moves to the goldilocks-dft 0.x release that delivers VASP (dft
+  D14; owner's decision 27); S6b (VASP per-site moments); phonons by finite displacements through aiida-phonopy
   over aiida-vasp with supercell and displacement settings from goldilocks-dft and NAC from aiida-vasp's Born charges
   and dielectric tensor (S7 as a real test, compared with QE's LO-TO splitting as a difference); owner's decision 12
   (PotcarFileData never exported; records with VASP outputs flagged "licensed", with a warning at export; committed
@@ -999,10 +1049,11 @@ ddmms/goldilocks. Proof: e2e parity first; the owner switches and rehearses the 
   user sets (owner's decision 11), imported into the AiiDA profile, with substitutions shown on the card; aiida-vasp's
   handlers (custodian a reference only) and its two default monitors (owner's decision 13); a non-collinear executable
   allowed.
-- **M22 CP2K through aiida-cp2k**: inputs from goldilocks-dft's plugin-shaped tables, validated against
+- **M22 CP2K through aiida-cp2k**: first, the pin moves to the goldilocks-dft 0.x release that delivers CP2K;
+  inputs from goldilocks-dft's plugin-shaped tables, validated against
   `Process.spec()`; D52 per S6c, or "not checked"; **no phonon route** (owner's decision 4).
-- **M23 CASTEP through aiida-castep**: as M22; its phonon route is decided when CASTEP is built (owner's decision
-  4), and if built, D53 applies.
+- **M23 CASTEP through aiida-castep**: as M22, with the release that delivers CASTEP; its phonon route is decided when
+  CASTEP is built (owner's decision 4), and if built, D53 applies.
 - **M24 First release**: the owner's evaluation results (E2, then E3); user documentation; a "prepare release" PR;
   the owner releases (v4-process D24).
 
@@ -1016,7 +1067,7 @@ M3 · ada D1 to D11: `changes/2026-11-26-ada/plan.md`.
 
 | # | Risk | Where | Mitigation |
 |---|---|---|---|
-| 1 | **goldilocks-dft is the critical path**: its records not yet accepted (intent open as junwen94/goldilocks-dft#1); plugin-shaped tables, VASP/CP2K/CASTEP, LLM channel, spinforge and per-site moments outstanding | M6, M9, M16, M20–M23 | QE over today's API; the interim parse route only if dependency 2 is late; safe degradations (no model-set values until dependency 5; D52 "not checked" until dependency 4; repairs stop at plugin handlers until the catalogue exists); D22's staging (VASP first); the dependency list feeds goldilocks-dft's records; round-trip and D37 tests as the contract |
+| 1 | **goldilocks-dft is the critical path**: written anew (dft D4), its spec still a draft (junwen94/goldilocks-dft#2); 0.1.0 aimed at M9 (dft D9); outputs may differ at each pin move; plugin-shaped tables, VASP/CP2K/CASTEP, LLM channel, spinforge and per-site moments outstanding | M6, M9, M16, M20–M23 | QE over goldilocks-core 0.3.3's frozen API until the pin moves to goldilocks-dft 0.1.0 before M9 (owner's decision 27); the interim parse route only if 0.1.0 is late, then the owner decides (dft D9's Revisit-if); safe degradations (no model-set values until dependency 5; D52 "not checked" until dependency 4; repairs stop at plugin handlers until the catalogue exists); fixtures and replay recordings made again at each pin move; round-trip and D37 tests as the contract |
 | 2 | **qwen3.8 27B capability** | M6, M7, M16 | S1 first; constrained choices; code's choice as default; recipes used as they are; arms 2 and 4 measure the gap; D7's and D11's revisit clauses go to the owner |
 | 3 | **AiiDA on a desktop** (SQLite + ZeroMQ broker, daemon, sleep) | M5, M8, M17 | S2; polling fail-safe; doctor; D4's revisit clause |
 | 4 | **Scope for one maintainer** | all | gates; D8 (task 4 later first); D22 (stage codes); chat reuses shared parts and A1's light agent; the "Not in the first version" lists, here and in the ada plan; Ada adds one module (`slurm`) to M1 to M4's parts, and ada D1's revisit clause lets M5 start if Ada stalls (ada D1 removed "agent first") |
@@ -1027,8 +1078,8 @@ M3 · ada D1 to D11: `changes/2026-11-26-ada/plan.md`.
 | 9 | **Licences** of carried and ported code and third-party assets | M3, M4, M9, M21 | NOTICE and its check; ported goldilocks-core files cite their commit; phonon viewer and third-party logos dropped; CompMat-Bench and GENIUS strings fetched at test time; VASP replay recordings committed without OUTCAR's POTCAR header blocks, and a check that fails on `VRHFIN`, `TITEL` or `End of Dataset` (owner's decision 12) |
 | 10 | **Caching pitfalls** | M5, M9 | S2, S3; version in `prepend_text`; "reused from" on cards; retries that must not reuse a failure turn caching off |
 | 11 | **Signing and notarisation** | M17 | ad hoc internally; Developer ID once the membership exists |
-| 12 | **Two DFT GUIs drift**: resolved, since goldilocks-dft has no GUI and goldilocks-core 0.3.3's is frozen (owner's decision 26) | M4 | settings forms from goldilocks-dft's capabilities (owner's decision 9) |
-| 13 | **Switching the website** | M19 | e2e parity first; rollback by pinning the image |
+| 12 | **Two DFT GUIs drift**: resolved as a maintenance risk, since goldilocks-dft has no GUI and goldilocks-core 0.3.3's is frozen (owner's decision 26); that frozen GUI, on the predecessor's site until M19, will differ from this one once the pin moves | M4, M19 | settings forms from goldilocks-dft's capabilities (owner's decision 9); M19's notes name the change |
+| 13 | **Switching the website** | M19 | e2e parity first, recorded against goldilocks-dft; the switch also changes the DFT engine from goldilocks-core 0.3.3 to goldilocks-dft, which M19's notes state (owner's decision 27); rollback by pinning the image |
 
 The riskiest steps are M8 (behaviour across crashes) and M9's parameter hand-over (physics).
 
@@ -1099,7 +1150,7 @@ Source `stfc/goldilocks-agent` @ `ea757c7`. Each carried file starts with a line
 | Idle-chat retention | `chat_retention.py` | as-is, re-keyed | shared-instance policy |
 | DFT drafts | `dft_draft.py` (#150, #152, #153) | with changes | revisions, 409 |
 | goldilocks-core client | `core_api.py` (e829897) | with changes | the goldilocks-core 0.3.3 client with its version gate until the pin moves; goldilocks-dft's client is then written against its new API (dft D8; owner's decision 27) |
-| Starting core | `core_server.py` (bf093bd) | with changes | goldilocks-core 0.3.3, then goldilocks-dft (command `goldilocks-dft`, dft D6), each in its own environment |
+| Starting core | `core_server.py` (bf093bd) | with changes | goldilocks-core 0.3.3, then goldilocks-dft (command `goldilocks-dft`, dft D6, with its per-launch token, dft D19), each in its own environment |
 | Core pin | `core_pin.json` | with changes | 0.3.3, then goldilocks-dft |
 | CLI | `cli.py` | rewrite | one entry per form; `status` |
 | Tool plumbing | `tools/__init__.py`, `tools/context.py` | rewrite | the registry |
@@ -1135,11 +1186,12 @@ Source `stfc/goldilocks-agent` @ `ea757c7`. Each carried file starts with a line
 
 ## goldilocks-dft dependencies (input to goldilocks-dft's records)
 
-goldilocks-dft returns plain data and runs nothing (owner's decision 5). In the order the Workbench needs it:
+goldilocks-dft returns plain data and runs nothing that enters a plan or AiiDA's record (owner's decision 5; its mMACE
+ranking of magnetic orderings is advice, owner's decision 27). In the order the Workbench needs it:
 
 | # | Need | Decision | Waits | If late |
 |---|---|---|---|---|
-| 1 | until the pin moves, goldilocks-core 0.3.3's HTTP API, frozen with it; then goldilocks-dft's new API, published as OpenAPI with typed errors, in releases that can be pinned (dft D8; owner's decision 27) | QE first | M3, M9 | — |
+| 1 | every goldilocks-core 0.3.3 capability the Workbench uses, met by goldilocks-core 0.3.3 until the pin moves, then by goldilocks-dft's new API (OpenAPI, typed errors) in releases that can be pinned: capabilities listing every known setting (M4, M6); human values validated and recorded, with the below-recommendation note (D26); QE pseudopotential manifests with a sha256 per file (M5, M9); a resource estimate per job (M5, M6, hook 5); all input errors at once, with closest keys (M3); orderings from the enumeration (M3); the bundle (A-1) (dft D8, D16; owner's decision 27) | QE first | M3, M9 | — |
 | 2 | QE parameter tables shaped for aiida-quantumespresso (the translation layer, owner's decision 5) | D22, hook 8 | M9 | interim: the plugin's own parser on goldilocks-core's native input, removed in M20 |
 | 3 | `/ready` that tells installing from failed, with progress | D21 | M17 | 503 as "installing", with a timeout |
 | 4 | spinforge (as in goldilocks-core's #310), per-site spins in ordering records | D15, D52, hook 2 | M9 (D52 live), M16 | D52 reads "not checked" |
@@ -1157,9 +1209,9 @@ goldilocks-dft returns plain data and runs nothing (owner's decision 5). In the 
 | 16 | CP2K settings, rules and plugin-shaped tables | D22 | M22 | — |
 | 17 | CASTEP settings, rules and plugin-shaped tables | D22 | M23 | — |
 | 18 | finding codes for each code's input rule checks | Concern list | M21–M23 | — |
-| 19 | total-charge setting reserved and refused; cost class on method recommendations | hook 8 | M20 | — |
+| 19 | total-charge setting reserved and refused; cost class on method recommendations | hook 8 | the pin move (owner's decision 27), or M20 | — |
 | 20 | spin space group in ordering records | hook 2 | M16 | field left empty |
-| 21 | goldilocks-dft 0.1.0 on PyPI, a new package written anew beside the frozen goldilocks-core (dft D4, D7), and the pin moved to it | D18 | M9, its first step (dft D9; owner's decision 27) | keep the goldilocks-core pin; rows 2 to 20 take their "If late" column |
+| 21 | goldilocks-dft 0.1.0 on PyPI, a new package written anew beside the frozen goldilocks-core (dft D4, D7), and the pin moved to it | D18 | before M9, in a PR of its own (dft D9; the step is Claude's reading, owner's decision 27) | keep the goldilocks-core pin; rows 2 to 20 take their "If late" column; the owner decides (dft D9's Revisit-if) |
 | 22 | MCP streamable HTTP, typed errors, publish root (as in goldilocks-core's #302–#304 and #300) | roadmap | not needed by the first version | — |
 | 23 | ab initio MD settings | D37 | not in the first version | — |
 

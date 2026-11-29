@@ -157,8 +157,8 @@ otherwise. The latest status counts, so a review posted earlier (a reply to a th
      commit.
 
    Dependencies and skills loaded at run time are not affected.
-2. **Physics values** come only from goldilocks-dft, from calculations or from the user. Every threshold in a
-   check names its source.
+2. **Physics values** come only from goldilocks-dft (goldilocks-core 0.3.3 until the pin moves; plan, owner's
+   decision 27), from calculations or from the user. Every threshold in a check names its source.
 3. **Tools** enter only as registry modules, with examples and a return schema (D10). No tool calls an LLM
    (D11).
 4. **goldilocks-chat and goldilocks-Ada** never import agent code, Deep Agents, AiiDA or MLIP packages, nor each
@@ -166,7 +166,8 @@ otherwise. The latest status counts, so a review posted earlier (a reply to a th
    arguments built by code (ada D5).
 5. **Shipped configurations** never set LangSmith variables (D48).
 6. **Inputs.** Neither the Workbench nor the model writes native input files. Every DFT input setting comes
-   through goldilocks-dft (D37); MLIP settings come from the Workbench's typed MLIP tools.
+   through goldilocks-dft (D37; goldilocks-core 0.3.3 until the pin moves); MLIP settings come from the Workbench's
+   typed MLIP tools.
 7. **goldilocks-dft**, and goldilocks-core, its frozen predecessor, are reached over HTTP only; this repository
    imports neither.
 8. **Nothing private**: no details of the unpublished study behind D7, no reference data, no deployment details
