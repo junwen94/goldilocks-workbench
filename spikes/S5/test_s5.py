@@ -453,7 +453,7 @@ def test_the_aiida_side_refuses_a_checkpoint_without_the_expected_digest() -> No
     assert "gives no sha256" in str(i.refusal("medium-float32", "ab12", None))
 
 
-def test_the_command_line_is_the_one_aiida_mlip_builds() -> None:
+def test_the_command_line_is_the_one_aiida_mlip_0_3_0_builds() -> None:
     """The command line aiida-mlip 0.3.0 builds, which puts the model's file name into --calc-kwargs.
 
     This was checked against aiida-mlip 0.3.0's installed source (calculations/base.py) while the workspace pinned

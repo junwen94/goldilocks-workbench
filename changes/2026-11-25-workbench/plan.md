@@ -144,8 +144,10 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
 
 **Not in the first version**
 - Adaptive selection and streaming funnels (D8).
-- MLIP equations of state, NEB and phonons (aiida-mlip lacks them, D43); MLIP molecular dynamics beyond a reserved
-  input block (hook 12); ab initio molecular dynamics (goldilocks-dft, later; D37).
+- MLIP equations of state, NEB and phonons (aiida-mlip lacks them, D43; since 2026-11-29 the workspace takes aiida-mlip
+  from its main branch, which has phonons, `mlip.ph`, so whether MLIP phonons enter is the owner's to decide;
+  "aiida-core and aiida-mlip versions"); MLIP molecular dynamics beyond a reserved input block (hook 12); ab initio
+  molecular dynamics (goldilocks-dft, later; D37).
 - CP2K phonons; CASTEP phonons until decided (owner's decision 4).
 - Spin-orbit coupling and non-collinear magnetism (fields recorded, nothing computed; hook 1); partially occupied
   structures (a typed "needs ordering" state only; hook 11); charged cells (setting reserved and refused; hook 8).
@@ -246,7 +248,7 @@ docs/developer/                        adding a tool or recipe, with a developer
 | goldilocks-workbench | contracts, registry, dispatch, model layer, server kit, store, goldilocks-dft client, light modules, the light agent factory (ada D3), Post Analysis functions and readers (ada D11) | langchain-core, langchain (`create_agent` and middleware), langgraph, langchain-litellm, fastapi, pydantic, ase, pymatgen, mp-api, httpx | goldilocks_chat, goldilocks_ada, goldilocks_agent, deepagents, aiida, torch, janus_core |
 | goldilocks-chat | chat server, chat profile, retention | goldilocks-workbench | all of the above, any shell |
 | goldilocks-ada | Ada server, Ada profile, the `slurm` module (ada D5) | goldilocks-workbench | goldilocks_chat, goldilocks_agent, deepagents, aiida and its plugins, MLIP packages; no shell (ada D8, ada D10) |
-| goldilocks-agent | Deep Agents, planner, executor, watcher, AiiDA and MLIP modules, Post Analysis as calcfunctions over the shared functions (ada D11), skills, sandbox | goldilocks-workbench, deepagents, aiida-core 2.9 (pinned in PR 2, before S2; see below), aiida-quantumespresso, aiida-pseudo, aiida-mlip 0.3.0 (see below); later aiida-vasp, aiida-cp2k, aiida-castep, aiida-phonopy | goldilocks_chat, goldilocks_ada; goldilocks_core/goldilocks_dft (HTTP only) |
+| goldilocks-agent | Deep Agents, planner, executor, watcher, AiiDA and MLIP modules, Post Analysis as calcfunctions over the shared functions (ada D11), skills, sandbox | goldilocks-workbench, deepagents, aiida-core 2.9 (pinned in PR 2, before S2; see below), aiida-quantumespresso, aiida-pseudo, aiida-mlip from its main branch at `0a7becb` (see below); later aiida-vasp, aiida-cp2k, aiida-castep, aiida-phonopy | goldilocks_chat, goldilocks_ada; goldilocks_core/goldilocks_dft (HTTP only) |
 | goldilocks-dft | not in this repository; own environment and process; returns plain data, including plugin-shaped tables; imports no AiiDA (owner's decision 5) | — | — |
 
 **aiida-core and aiida-mlip versions (PR 2, 2026-11-26; aiida-mlip changed on 2026-11-29)**
@@ -266,20 +268,47 @@ docs/developer/                        adding a tool or recipe, with a developer
     release is still 0.5.0, which requires `aiida-core~=2.7.4`.
   - **What changed in the lock** (2026-11-29): janus-core 0.9.9 (was 0.7.6), the version D41's facts describe;
     aiida-workgraph 0.9.0 and aiida-pythonjob 0.5.2 (were 0.5.3 and 0.2.5); phonopy 4.11.0 (was 2.48.0); typer 0.27.3
-    (was 0.29.3). numpy stays at 1.26.4, though nothing in the lock requires below 2 any more.
+    (was 0.29.3), since janus-core 0.9.9 requires typer below 0.28. The workspace has one lock, so chat and Ada get
+    typer 0.27.3 too (through langchain-litellm and huggingface-hub); it is the one version that changes in their
+    environments. numpy stays at 1.26.4, though nothing in the lock requires below 2 any more.
   - **What it brings.** aiida-mlip's calculations now include phonons (`mlip.ph`), and its workgraph workflow
     (`aiida_mlip.workflows.ht_workgraph`) imports with aiida-core 2.9.4 once a profile exists, which 0.3.0's did not;
     `packages/agent/tests/test_dependencies.py` checks both. aiida-phonopy 1.8.0 resolves beside it (S7).
-  - **Its cost**: unreleased code, and a git source that binds only this workspace. A built goldilocks-agent wheel would
-    ask PyPI for aiida-mlip, so the move back to PyPI comes before any release (the owner's instruction).
-  - **Premises** (AGENTS.md). S5 tested aiida-mlip 0.3.0 with janus-core 0.7.6. Its findings tied to those versions
-    no longer describe the workspace: janus-core 0.9.9 refusing 0.3.0's command line, janus-core 0.7.6 failing with
-    typer 0.29, and numpy below 2. Its other findings (the job's `PYTHONPATH`, MPS and float32 checkpoints, a
-    relaxation out of steps exiting 0, other failures exiting 305, one structure per CalcJob, failures reused by the
-    cache) were measured on 0.3.0; M11 rechecks them on the version pinned then, and until then the D41 row keeps them
-    as S5's measurements. S5's offline test that read 0.3.0's installed source now checks only S5's own command line.
-    D41 and D43 hold; D43's known cost ("what it lacks, such as phonons, waits for it") is met on main, and whether
-    MLIP phonons enter the first version ("Not in the first version") is the owner's to decide. D21.3 holds.
+  - **The version string does not name the code.** The pinned commit reports version 0.5.0 (its `pyproject.toml`), the
+    same string as the PyPI release 0.5.0, which is other code and requires aiida-core 2.7. uv records the commit in the
+    installed package's `direct_url.json` (PEP 610), so while the git source stands, M11 records that commit as D41's
+    "version actually used".
+  - **Its cost**: unreleased code; installing the lock needs the `git` program; and the git source binds only this
+    workspace. Elsewhere, as for a built goldilocks-agent wheel, the requirement `aiida-mlip~=0.5.0` asks PyPI, whose
+    0.5.0 does not resolve with aiida-core 2.9, so the install fails (checked 2026-11-29). Claude's reading: no
+    goldilocks-agent release (wheels to PyPI, "Release channel", and the app, which follows the release lock) can be
+    made while the git source stands. The owner's instruction is to move back to PyPI once aiida-mlip is released; if
+    no such release has come when goldilocks-agent is to be released, the owner decides.
+  - **Premises** (AGENTS.md).
+    - S5 tested aiida-mlip 0.3.0 with janus-core 0.7.6. Its findings tied to those versions no longer describe the
+      workspace: janus-core 0.9.9 refusing 0.3.0's command line, janus-core 0.7.6 failing with typer 0.29, and numpy
+      below 2. Its other findings (the job's `PYTHONPATH`, MPS and float32 checkpoints, a relaxation out of steps
+      exiting 0, other failures exiting 305, one structure per CalcJob, failures reused by the cache) were measured on
+      0.3.0; M11 rechecks them on the version pinned then, and until then the D41 row keeps them as S5's measurements.
+      S5's offline test that read 0.3.0's installed source now checks only S5's own command line.
+    - D41 still holds, on Claude's reasons for janus-core and the owner's choice of aiida-mlip (no reason recorded for
+      it); none of them rests on a version. Its "version actually used" is the commit while the git source stands
+      (above).
+    - D43 still holds, on the owner's reason ("If all our calculations go through AiiDA, AiiDA's own database stores
+      this") and Claude's reasons; none of them rests on a version. Its known cost ("what it lacks, such as phonons,
+      waits for it") is met on main, so whether MLIP phonons enter the first version ("Not in the first version") is
+      the owner's to decide.
+    - D21.3 still holds, on the owner's choice of 2026-11-26 (above): aiida-core stays at 2.9.
+    - D20 still holds, on the owner's reason ("a container as well, and an app as well"; no further reason recorded).
+      The image still installs the locked environment, but while the git source stands its build stage needs git
+      (M10). S2's, S3's and S5's images now install git: without it, `uv sync --locked` stops with "Git executable not
+      found" (checked 2026-11-29).
+    - D21.2 still holds for a released app, on its reason (Claude's proposal, chosen by the owner, who asked whether uv
+      would make users run commands; it does not). Claude's reading: the app follows the release lock, which by the
+      cost above comes after the move back to PyPI. An app built from a lock with the git source needs git at first
+      launch, which macOS has only once the Command Line Tools or Xcode are installed (Claude's note, not tried on a
+      clean Mac), so M17's proof ("a first launch on a clean macOS account reaches a green doctor") would fail on such
+      a build. Until the move, only internal builds exist, and they need git (M17).
 - **Move to PyPI** when an aiida-mlip release supports aiida-core 2.9 (ddmms/goldilocks-workbench#2). The owner,
   2026-11-26: "Remember to open an issue: upgrade aiida-mlip later, because we want to use ZeroMQ." (Translated from
   Chinese by Claude.) S5 tested 0.3.0; M11 tests the version pinned then.
@@ -532,7 +561,8 @@ and aiida-quantumespresso's parser give the same values on the recorded outputs;
 puts its task in the jobs tab's *needs you*; task 1 end to end on the replay tier in CI; one real cluster run by the
 owner. Waits on S3, S6a.
 
-**M10 Agent container** (category 3). Node build stage, slim uv Python 3.12, non-root, goldilocks-dft in its own
+**M10 Agent container** (category 3). Node build stage, slim uv Python 3.12 (with git in the build stage while
+aiida-mlip comes from a git source: "aiida-core and aiida-mlip versions"), non-root, goldilocks-dft in its own
 environment (enumlib only while it still needs it); compose with 127.0.0.1, token, `cap_drop: [ALL]`,
 `no-new-privileges`, read-only root where possible; `images.yml` builds on PRs, pushes on `main` and owner tags;
 the status command. Implements D20, D24, D48. Proof: no token refused; no `LANGSMITH_*`; runs paused by an older
@@ -596,13 +626,14 @@ E0–E2. Waits on dependency 4.
 **M17 macOS app** (category 3). Electron shell with uv bundled and checksummed; first launch with progress (locked
 environments for the backend, goldilocks-dft and MLIP; AiiDA profile and daemon; MACE weights checksummed; Ollama
 detected and the model pulled through `POST /api/pull`; the doctor; permission for system notifications asked, with a
-test notification); system notifications from M8's notification events and the Dock badge (owner's decision 10);
-updates held while runs are paused (D24) with the previous lock kept for one-step rollback; on quit with active runs,
-the daemon keeps running if the user agrees; ad hoc signing for internal builds, Developer ID and notarisation once
-the owner holds a membership. Implements D20, D21, D24, D48. Hook 18. Proof: a first launch on a clean macOS account
-reaches a green doctor; a forced update with a paused run goes to "needs check"; a failed update rolls back; in a
-task with nothing in *needs you*, a run that pauses for the user raises one system notification, with no task name
-at the default preference, and raises the Dock badge's count by one; a second pause in the same task raises a second
+test notification); system notifications from M8's notification events and the Dock badge (owner's decision 10); updates
+held while runs are paused (D24) with the previous lock kept for one-step rollback; on quit with active runs, the daemon
+keeps running if the user agrees; ad hoc signing for internal builds, Developer ID and notarisation once the owner holds
+a membership; while aiida-mlip comes from a git source, internal builds need git on the Mac and no release is built
+("aiida-core and aiida-mlip versions"). Implements D20, D21, D24, D48. Hook 18. Proof: a first launch on a clean macOS
+account reaches a green doctor; a forced update with a paused run goes to "needs check"; a failed update rolls back; in
+a task with nothing in *needs you*, a run that pauses for the user raises one system notification, with no task name at
+the default preference, and raises the Dock badge's count by one; a second pause in the same task raises a second
 notification and leaves the count unchanged.
 
 ### Phase 6: goldilocks-chat

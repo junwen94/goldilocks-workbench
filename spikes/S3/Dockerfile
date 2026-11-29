@@ -3,8 +3,9 @@
 # real pw.x. Build from the repository root: bash spikes/S3/run_container.sh
 FROM python:3.12-slim
 # gcc and libc6-dev build pycifrw, and procps gives AiiDA's core.direct scheduler `ps` (S2 found both). Debian's
-# quantum-espresso package is the only pw.x here; its version is recorded with the results.
-RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev procps quantum-espresso \
+# quantum-espresso package is the only pw.x here; its version is recorded with the results. git lets uv install
+# aiida-mlip from its git source (plan, "aiida-core and aiida-mlip versions").
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev procps git quantum-espresso \
     && rm -rf /var/lib/apt/lists/*
 # pw.x is an Open MPI program run without mpirun (one process); Open MPI refuses root unless told.
 ENV OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 OMP_NUM_THREADS=1

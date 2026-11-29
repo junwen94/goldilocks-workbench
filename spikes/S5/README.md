@@ -4,9 +4,11 @@ The fifth spike of the workbench plan ([`plan.md`](../../changes/2026-11-25-work
 (MLIP through aiida-mlip, task 3). Result:
 [`S5-aiida-mlip-mace.md`](../../changes/2026-11-25-workbench/spikes/S5-aiida-mlip-mace.md).
 
-It tests aiida-mlip 0.3.0, the version goldilocks-agent pins, with MACE: the install on macOS arm64 and in Linux
-containers, a `janus` executable from a separate environment as a localhost AiiDA code, MPS in float32 against the
-CPU in float64, and pinned checkpoints.
+It tests aiida-mlip 0.3.0, the version goldilocks-agent pinned when S5 ran, with MACE: the install on macOS arm64 and in
+Linux containers, a `janus` executable from a separate environment as a localhost AiiDA code, MPS in float32 against
+the CPU in float64, and pinned checkpoints. Since 2026-11-29 goldilocks-agent takes aiida-mlip from its main branch
+(plan, "aiida-core and aiida-mlip versions"), so the AiiDA experiments run from a later checkout use that version, not
+0.3.0. To repeat them as S5 ran them, check out main at `9b4c07f`, which still pins 0.3.0.
 
 ## Isolation
 

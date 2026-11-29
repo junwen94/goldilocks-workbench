@@ -5,8 +5,9 @@ FROM python:3.12-slim
 # pycifrw (from aiida-core[atomic-tools]) has no wheel for Linux arm64 and Python 3.12, so it is compiled (S2 found
 # this; M10's image needs a compiler in its build stage, or a prebuilt wheel). AiiDA's core.direct scheduler lists
 # jobs with `ps`, which the slim image lacks: without procps every job looked finished at once and its parser failed
-# with exit 320 (S2's first Linux run).
-RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev procps && rm -rf /var/lib/apt/lists/*
+# with exit 320 (S2's first Linux run). uv needs git to install aiida-mlip, which the lock takes from a git source
+# until a release supports aiida-core 2.9 (plan, "aiida-core and aiida-mlip versions").
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev procps git && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir "uv>=0.12.9,<0.14"
 WORKDIR /repo
 COPY pyproject.toml uv.lock .python-version ./
