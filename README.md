@@ -9,7 +9,8 @@ comes in three forms, all in this repository:
 - **goldilocks-Ada**: chat that reaches the SCARF cluster from each user's own VM on STFC's Ada platform, being
   built.
 
-DFT parameters come from goldilocks-dft (the successor of goldilocks-core), reached over HTTP.
+DFT parameters come from goldilocks-dft (the successor of goldilocks-core; goldilocks-core 0.3.3 until the pin moves),
+reached over HTTP.
 
 ## Status
 

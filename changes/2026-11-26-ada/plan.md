@@ -15,8 +15,9 @@ Supersedes: changes/2026-11-26-ada/spec.md
 This plan overturns one item of the ada spec: ada D5.1 lists module names among SCARF's site settings, and owner's
 answer 5 (below) drops them, so Ada's site file holds partitions and limits only. No reason recorded. The rest of
 the ada spec stands. Decisions that rest on it:
-- ada D5.5 still holds, on Claude's reasons: Ada submits goldilocks-dft's bundle with the site's scheduler options,
-  which are partitions and limits; the bundle's `submit.sh` loads the modules.
+- ada D5.5 still holds, on Claude's reasons: Ada submits goldilocks-dft's bundle (goldilocks-core 0.3.3's until the pin
+  moves; workbench plan, owner's decision 27) with the site's scheduler options, which are partitions and limits; the
+  bundle's `submit.sh` loads the modules.
 - D47 still holds, on the owner's reason: it records `module load` lines when the agent registers AiiDA codes, and
   Ada registers no code (ada D4).
 
@@ -262,7 +263,7 @@ Allowed while its implementation is open (v4-process D4); each edit names ada D*
 | 3 | **Double or lost submissions** | A4 (riskiest) | record before `sbatch`; key in the job name; reconcile by ID, then by name; "needs check"; the kill test |
 | 4 | **SCARF credentials and terms** | A4, A5 | one instance per user VM (ada D2); the code never reads credentials (v4-process D21); ada D2's revisit clause stops SCARF features |
 | 5 | **Wrong numbers from our reader** | A3 | QE's XML, not screen text; one units table with sources; fail closed; compared with QE's printed values now and with aiida-quantumespresso's parser in M9 |
-| 6 | **Bundle or SCARF profile changes in goldilocks-dft** | A4 | manifest `schema_version` checked, unknown refused; sha256 per file; drift test against the recorded SCARF profile; the dependency rows below |
+| 6 | **Bundle or SCARF profile changes in goldilocks-dft**; the bundle changes when the pin moves from goldilocks-core 0.3.3 (workbench plan, owner's decision 27) | A4 | manifest `schema_version` checked, unknown refused; sha256 per file; drift test against the recorded SCARF profile; the dependency rows below |
 | 7 | **The model submits too much** | A4 | each submission approved by the user; caps in code; no model tool can answer a card |
 | 8 | **Scope for one maintainer** (workbench risk 4, without "agent first" and without Ada on the "Not in" list) | all | Ada reuses M1 to M4 and adds one module (`slurm`); "Not in Ada's first version" above; S10 first; ada D1's revisit clause lets M5 start if Ada stalls; M18 shrinks, as chat reuses A1 |
 | 9 | **Private deployment details** | S10, A5 | public records hold generic facts only; details in ddmms/goldilocks (rule 8) |
@@ -298,7 +299,7 @@ tests, record their arguments and keep job states in a JSON file, so A4's tests 
 
 | # | Need | Decision | Waits | If late |
 |---|---|---|---|---|
-| A-1 | keep the bundle layout: ZIP from `/run`, `goldilocks.json` schema 3 with sha256 per file, `submit.sh`, the `job` record | ada D5.5 | A4 | pin goldilocks-core 0.3.3 |
+| A-1 | a bundle: an archive with a versioned manifest and a sha256 per file, a `submit.sh` that runs the steps in order, and a `job` record (partition, nodes, tasks, wall time, memory, account). goldilocks-core 0.3.3's (ZIP from `/run`, `goldilocks.json` schema 3) meets it until the pin moves; goldilocks-dft's is designed with its new API (dft D8, D11; Claude's reading in dft D8, for the owner at goldilocks-dft's gate 2). Ada moves with the pin (workbench plan, owner's decision 27) | ada D5.5 | A4 | goldilocks-core 0.3.3's bundle until the pin moves (dft D9) |
 | A-2 | the manifest names each step's executable and output files | ada D11 | A3, A4 | map step names to programs from `/capabilities`' task table; fetch by the fixed include list |
 | A-3 | a SCARF HPC profile kept current | ada D5.1 | A4 | Ada's site file; the stricter limit wins |
 
@@ -314,6 +315,6 @@ tests, record their arguments and keep job states in a JSON file, so A4's tests 
 | ada D11.2, Post Analysis in chat | not in chat's first profile: chat runs no jobs, so it has no results to analyse | no |
 | ada D11, known costs | the shared package's planned dependencies plus `defusedxml`; heavier ones in an `analysis` extra | no |
 | Open: how Ada reads fetched results | a QE reader in the shared package (A3) | decided (owner's answer 2) |
-| Open: Ada's model; where goldilocks-dft runs for Ada | the owner decides after S10; A5 writes it here | yes, after S10 |
+| Open: Ada's model; where goldilocks-dft runs for Ada | the owner decides after S10; A5 writes it here. A goldilocks-dft shared among users needs authentication that its first version lacks (dft D19) | yes, after S10 |
 | Open: how the app is reached in a VM | S10 item 4; A5 | after S10 |
 | Order | A0 now; A1 to A5 after M4, before M5 | decided (ada D1; owner's answer 1) |

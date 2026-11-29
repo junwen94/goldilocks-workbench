@@ -21,8 +21,8 @@ Run six passes. Tag each finding with its pass.
 4. **High-risk**: the declared "High-risk: yes (category N) / no" matches what the diff touches
    (v4-process D17). Use the paths below as hints, not as the whole rule.
 5. **Provenance of physics values**: every new or changed physics value (a default parameter, a
-   constant, a value in a table, a threshold in a check) states where it comes from: goldilocks-dft, a paper or
-   DOI, a data table, or a calculation. A value with no source is Important.
+   constant, a value in a table, a threshold in a check) states where it comes from: goldilocks-dft (goldilocks-core
+   0.3.3 until the pin moves), a paper or DOI, a data table, or a calculation. A value with no source is Important.
 6. **Tests**: a bug fix that deletes or weakens an existing test is Important. New behaviour without a
    test is Important.
 
