@@ -2,7 +2,8 @@
 
 Every number a tool returns carries its unit (D10). In a result, a number whose unit is not ``DIMENSIONLESS`` is a
 ``Value`` with its evidence (plan, owner's decision 15). Plain numbers are left to counts, indices and ratios, whose
-unit is ``DIMENSIONLESS``, and to a tool's arguments. A field declares its unit with ``Unit``, which puts it in the
+unit is ``DIMENSIONLESS``, to operational quantities such as a job's wall time, whose ``Unit`` says so (owner's
+decision 16), and to a tool's arguments. A field declares its unit with ``Unit``, which puts it in the
 JSON schema that the model and the plan checks read. A field that holds ``Value`` or ``Uncertainty`` records, alone
 or in a list, tuple, set or dict, declares the unit they must be in, and a record in any other unit is refused:
 nothing converts between units (D10). Units are compared as exact strings. A symbol is 1 to 32 printable ASCII
@@ -40,6 +41,8 @@ UNIT_KEY: Final = "x-unit"
 """The JSON-schema key that holds a field's unit."""
 CARRIES_UNIT_KEY: Final = "x-carries-unit"
 """The JSON-schema key that marks a record holding its own unit, such as ``Value``."""
+OPERATIONAL_KEY: Final = "x-operational"
+"""The JSON-schema key that marks a quantity about running the work, not about the material (``Unit``)."""
 UNIT_PATTERN: Final = r"[!-~]{1,32}"
 """A unit symbol: 1 to 32 printable ASCII characters, no spaces."""
 
@@ -120,9 +123,15 @@ def _units_of(item: object) -> list[str]:
 
 @dataclass(frozen=True, slots=True)
 class Unit:
-    """Declares a field's unit: ``Annotated[float, Unit("Ry")]`` or ``Annotated[Value, Unit("eV")]``."""
+    """Declares a field's unit: ``Annotated[Value, Unit("eV")]`` in a result, ``Annotated[float, Unit("Ry")]`` in a
+    tool's arguments, ``Annotated[int, Unit(DIMENSIONLESS)]`` for a count, an index or a ratio anywhere.
+
+    ``operational=True`` marks a quantity about running the work rather than about the material, such as a job's wall
+    time, core-hours or memory: a result may hold it as a plain number with its unit, since no evidence kind fits it
+    (plan, owner's decision 16, on Claude's reason)."""
 
     symbol: str
+    operational: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.symbol, str) or not re.fullmatch(UNIT_PATTERN, self.symbol):
@@ -142,4 +151,7 @@ class Unit:
     def __get_pydantic_json_schema__(
         self, schema: core_schema.CoreSchema, handler: GetJsonSchemaHandler
     ) -> JsonSchemaValue:
-        return {**handler(schema), UNIT_KEY: self.symbol}
+        marks: dict[str, Any] = {UNIT_KEY: self.symbol}
+        if self.operational:
+            marks[OPERATIONAL_KEY] = True
+        return {**handler(schema), **marks}

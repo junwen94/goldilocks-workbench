@@ -197,6 +197,40 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
         model's tokenizer; only the run-time count of the output cap is an estimate.
       - D20 and D21 still hold, on the owner's call (D20) and on Claude's reasons, chosen by the owner (D21): nothing
         shipped changes, since only the check fetches the tokenizer.
+16. Operational quantities (2026-11-29). Proposed by Claude on #29, chosen by the owner: "OK." (Translated from
+    Chinese by Claude.) A result number about running the work rather than about the material, such as a job's wall
+    time, core-hours or memory, declares its unit with `operational=True` and may stay a plain number with that unit:
+    decision 15's rule that a result number whose unit is not `1` is a Value does not apply to it. It still declares
+    its unit (D10), and review watches the mark for misuse. Claude's reason, chosen by the owner: no evidence kind fits
+    such a number. No reason of the owner's recorded.
+    - Premises (AGENTS.md):
+      - Decision 15's rule on results still holds for every other result number, on the owner's choice (no reason
+        recorded).
+      - D10 still holds, on the owner's reason and on the amendments Claude proposed, to which the owner did not
+        object: every number a tool returns carries its unit.
+      - Hook 7 ("every result value carries an evidence kind") still holds, on Claude's reading that an operational
+        quantity is not a value of the material; the roadmap records no reason for its hooks.
+17. Optional arguments are converted (2026-11-29). Proposed by Claude on #30, chosen by the owner: "Go with your
+    suggestions." (Translated from Chinese by Claude.) No reason recorded. An optional field, whose only other value is
+    null, gets the same JSON-type conversion as a required field: "1.5" for an optional number in eV becomes 1.5. A
+    union of two or more possible values, such as a number or a string, still gets none (M1, below).
+    - Premises (AGENTS.md):
+      - D10 still holds, on the owner's reason and on the amendments Claude proposed, to which the owner did not
+        object: conversion stays between JSON types, never between units.
+      - M1's "never under `anyOf`" still holds for unions of two or more values, on its reason from the code review of
+        ToolUniverse, whose conversion took the first branch that changed a value ("366" became 366 where a string was
+        allowed); an optional field has one such value (Claude's reading).
+18. A choice between objects in a tool's arguments carries a label (2026-11-29). Proposed by Claude on #30, chosen by
+    the owner: "Go with your suggestions." (Translated from Chinese by Claude.) In a tool's input, a union that includes
+    an object is a discriminated union: each branch carries a field, such as `op`, whose value names it. The registry
+    refuses a tool whose input has a choice between objects without one. Claude's reason, chosen by the owner: a
+    refusal can then name the branch and the wrong field. No reason of the owner's recorded.
+    - Premises (AGENTS.md):
+      - D10 still holds (Pydantic arguments, "did you mean" hints for a small model), on the owner's reason and on the
+        amendments Claude proposed.
+      - M3's "typed operation union" (Structure Builder) still holds, on Claude's resolution in this plan: the
+        operations become a union discriminated by a label field. D15 names the operations, not their schema, so it is
+        not touched.
 
 **Not in the first version**
 - Adaptive selection and streaming funnels (D8).
@@ -492,7 +526,8 @@ goldilocks-chat`, `chat_env.py` finds no torch, aiida, deepagents or janus_core;
 uncertainty, accuracy target; missing never zero); typed results and an error envelope (`retriable`,
 `next_steps`, also for returned errors); the registry as data (IDs `source:name`, versions, hashes, typed I/O with
 units, side-effect class, output cap, origin, tags, availability, examples, return schema); one validate-before-
-execute dispatch path (`extra="forbid"` with "did you mean" hints; JSON-type conversion only, never under `anyOf`,
+execute dispatch path (`extra="forbid"` with "did you mean" hints; JSON-type conversion only, never under `anyOf`
+(an optional field converts as its one type, owner's decision 17),
 never between units; no second call after an error; null results refused); error middleware that re-raises
 LangGraph's interrupt; valid-JSON output caps with a pointer to the full result; catalogue and per-form profiles
 generated from the registry; `budgets.toml` with a Qwen-tokenizer check; the offline examples gate; a module
