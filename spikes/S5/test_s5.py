@@ -1,11 +1,17 @@
-"""Offline tests of S5's harness: the summaries behind the result's tables on hand-written records (AGENTS.md rule
-10), the job outcomes and package sources the AiiDA table shows, the error line taken from a traceback, the janus
-environment's project and its edits, the pinned checkpoints, the command line aiida-mlip 0.3.0 builds, the AiiDA job
-list, and the driver's refusal to mix two runs in one results file. No AiiDA profile, daemon, torch, MACE or network."""
+"""Offline tests of S5's harness: the summaries behind the result's tables on hand-written records, and the stamps and
+log lines a job's figures come from, on hand-written text (AGENTS.md rule 10); the job outcomes and package sources
+the AiiDA table shows, the error line taken from a traceback, the codes' prepend text, the janus environment's project
+and its edits, the pinned checkpoints and the refusal of any checkpoint that is not the pinned or recorded file, the
+command line aiida-mlip 0.3.0 builds, the AiiDA job list, and the driver's command line. No AiiDA profile, daemon,
+torch, MACE or network."""
 
+import hashlib
+import io
 import json
 import platform
+import subprocess
 import sys
+import urllib.request
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
@@ -191,16 +197,62 @@ def job(name: str, **extra: Any) -> dict[str, Any]:
 
 def test_added_seconds_counts_only_jobs_that_ran_themselves() -> None:
     records = [
-        job("a", seconds=5.0, janus_seconds=3.0),
-        job("b", seconds=6.0, janus_seconds=3.5),
-        job("c", seconds=7.0, janus_seconds=4.0),
-        job("failed", seconds=2.0, janus_seconds=0.1, exit_status=305),
-        job("cached", seconds=0.4, janus_seconds=3.0, cached_from="uuid"),
-        job("other group", group="basic", seconds=9.0, janus_seconds=1.0),
+        job("a", seconds=5.0, own_seconds=3.0),
+        job("b", seconds=6.0, own_seconds=3.5),
+        job("c", seconds=7.0, own_seconds=4.0),
+        job("failed", seconds=2.0, own_seconds=0.1, exit_status=305),
+        job("cached", seconds=0.4, own_seconds=3.0, cached_from="uuid"),
+        job("no stamps", seconds=8.0, own_seconds=None),
+        job("other group", group="basic", seconds=9.0, own_seconds=1.0),
     ]
     a = r.added_seconds(records, "overhead-default")
-    assert a == {"jobs": 3, "total": 6.0, "janus": 3.5, "added": 2.5}
+    assert a == {"jobs": 3, "total": 6.0, "own": 3.5, "added": 2.5}
     assert r.added_seconds(records, "overhead-poll-0.1s") is None
+
+
+def test_the_stamps_give_the_seconds_between_them_or_nothing() -> None:
+    assert i.elapsed("1764369000.25\n", "1764369003.5\n") == 3.25
+    assert i.elapsed(None, "1764369003.5\n") is None  # the job never reached its first stamp
+    assert i.elapsed("1764369000.25\n", "") is None  # nor its last
+    assert i.elapsed("Traceback (most recent call last):\n", "1764369003.5\n") is None
+
+
+def test_the_stamps_bracket_the_probe_and_the_timing_code_runs_none() -> None:
+    spec = {"python": "/w/.venv/bin/python", "versions": "janus_core 0.7.6"}
+    lines = i.prepend_text(spec).splitlines()
+    assert lines[1] == "unset PYTHONPATH"
+    assert "s5-start.txt" in lines[2] and "s5-probe.txt" in lines[3] and len(lines) == 4
+    timing = i.prepend_text(spec | {"probe": False}).splitlines()
+    assert "s5-start.txt" in timing[-1] and not any("s5-probe.txt" in line for line in timing)
+    assert "unset PYTHONPATH" not in i.prepend_text(spec | {"inherit": True})
+    assert i.append_text(spec).endswith("> s5-end.txt")
+
+
+JANUS_LOG = """- timestamp: 2026-11-28 22:29:06,538
+  level: INFO
+  message:
+    - "Max force: {force}"
+  trace: geom_opt
+{warning}
+- timestamp: 2026-11-28 22:29:06,541
+  level: INFO
+  message:
+    - "Geometry optimization complete"
+"""
+NOT_CONVERGED = """- timestamp: 2026-11-28 22:29:06,539
+  level: WARNING
+  message:
+    - "geomopt.py:355: UserWarning: Optimization has not converged after 2 steps. Current max force 0.15 > target 0.1"
+"""
+
+
+def test_the_log_gives_the_last_max_force_and_whether_it_converged() -> None:
+    converged = JANUS_LOG.format(force="0.5", warning="") + JANUS_LOG.format(force="0.022945647625679716", warning="")
+    assert i.log_facts(converged) == {"log_max_force": 0.022945647625679716, "log_not_converged": False}
+    cut_short = JANUS_LOG.format(force="0.15432536793337714", warning=NOT_CONVERGED)
+    assert i.log_facts(cut_short) == {"log_max_force": 0.15432536793337714, "log_not_converged": True}
+    single_point = '- timestamp: 2026-11-28 22:29:06,538\n  message: \n    - "Final energy: -340.188"\n'
+    assert i.log_facts(single_point) == {"log_max_force": None, "log_not_converged": False}
 
 
 def test_job_outcome_shows_values_the_log_and_the_error_line() -> None:
@@ -291,7 +343,97 @@ def test_checkpoints_are_pinned_by_digest_and_size() -> None:
         assert spec["url"].startswith("https://github.com/ACEsuit/mace-mp/releases/download/")
         assert len(spec["sha256"]) == 64 and int(spec["sha256"], 16) >= 0
         assert spec["size"] > 0
-    assert set(x.CHECKPOINTS) == set(e.WEIGHTS)
+    assert set(x.CHECKPOINTS) == set(e.WEIGHTS) and x.MEDIUM in e.WEIGHTS
+
+
+GOOD = b"PK\x03\x04 a checkpoint"
+
+
+def pin(monkeypatch: pytest.MonkeyPatch, name: str, content: bytes) -> None:
+    spec = {
+        "url": "https://example.invalid/x.model",
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "size": len(content),
+    }
+    monkeypatch.setitem(e.WEIGHTS, name, spec)
+
+
+class Download(io.BytesIO):
+    def geturl(self) -> str:
+        return "https://release-assets.example.invalid/x.model"
+
+
+def test_a_download_is_kept_only_if_it_is_the_pinned_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    pin(monkeypatch, "fake", GOOD)
+    served = [GOOD]
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, timeout: Download(served[0]))
+    kept = e.fetch_weights("fake", tmp_path)
+    assert kept["kept"] and kept["digest_matches"] and kept["size_matches"] and kept["zip"]
+    assert (tmp_path / "fake.model").read_bytes() == GOOD and not (tmp_path / "fake.model.part").exists()
+    (tmp_path / "fake.model").unlink()
+    served[0] = b"PK\x03\x04 another file"
+    refused = e.fetch_weights("fake", tmp_path)
+    assert not refused["kept"] and not refused["digest_matches"]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_checkpoint_is_refused_unless_it_is_the_pinned_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    pin(monkeypatch, "fake", GOOD)
+    path = tmp_path / "fake.model"
+    with pytest.raises(e.Refused, match="does not exist"):
+        e.check_pinned(path, "fake")
+    path.write_bytes(GOOD + b"!")
+    with pytest.raises(e.Refused, match="bytes, not the"):
+        e.check_pinned(path, "fake")
+    path.write_bytes(GOOD.replace(b"a", b"b"))  # the same size
+    with pytest.raises(e.Refused, match="not the one pinned"):
+        e.check_pinned(path, "fake")
+    path.write_bytes(GOOD)
+    assert e.check_pinned(path, "fake") == hashlib.sha256(GOOD).hexdigest()
+
+
+def test_a_copy_is_refused_unless_it_is_the_one_recorded(tmp_path: Path) -> None:
+    copy = tmp_path / "fake-float32.model"
+    copy.write_bytes(GOOD)
+    with pytest.raises(e.Refused, match="does not exist"):
+        e.check_copy(copy)  # no record of its digest
+    e.digest_file(copy).write_text(hashlib.sha256(GOOD).hexdigest() + "\n")
+    assert e.check_copy(copy) == hashlib.sha256(GOOD).hexdigest()
+    copy.write_bytes(b"another file")
+    with pytest.raises(e.Refused, match=r"not the .* recorded"):
+        e.check_copy(copy)
+
+
+def test_no_step_loads_a_checkpoint_that_is_not_the_pinned_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def never(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("started before the checkpoint was checked")
+
+    monkeypatch.setattr(subprocess, "run", never)
+    monkeypatch.setattr(e, "new_run", never)
+    monkeypatch.setattr(platform, "system", lambda: "Darwin")
+    w = x.Work(tmp_path)
+    w.weights.mkdir()
+    for name in x.CHECKPOINTS:
+        w.model(name).write_bytes(b"not the pinned file")
+    (w.env("locked") / ".venv" / "bin").mkdir(parents=True)
+    (w.env("locked") / ".venv" / "bin" / "janus").touch()
+    with pytest.raises(e.Refused):
+        e.float32_copy(w.env("locked"), x.MEDIUM, w.model(x.MEDIUM), w.model(x.MEDIUM, float32=True))
+    with pytest.raises(e.Refused):
+        x.experiment_numerics(w, tmp_path / "out.jsonl", lambda entry: None)
+    with pytest.raises(e.Refused):
+        x.experiment_aiida(w, tmp_path / "out.jsonl", lambda entry: None)
+    monkeypatch.setattr(e, "timed", never)
+    with pytest.raises(e.Refused):
+        x.experiment_cli(w, lambda entry: None)
+
+
+def test_the_aiida_side_refuses_a_checkpoint_without_the_expected_digest() -> None:
+    assert i.refusal("medium", "ab12", "ab12") is None
+    assert "is not the expected" in str(i.refusal("medium", "ab12", "cd34"))
+    assert "gives no sha256" in str(i.refusal("medium-float32", "ab12", None))
 
 
 def test_the_command_line_is_the_one_aiida_mlip_builds() -> None:
@@ -318,12 +460,12 @@ def test_the_aiida_jobs_name_known_codes_and_models(monkeypatch: pytest.MonkeyPa
         assert any(j.get("device") == "mps" for j in jobs) is has_mps
         assert spec["codes"]["janus-0.7.6-inherited"]["inherit"] is True
         assert not spec["codes"]["janus-0.7.6"].get("inherit")
-        assert all(
-            j.get("disable_cache")
-            for s in spec["steps"]
-            if s.get("group", "").startswith("overhead")
-            for j in s["jobs"]
-        )
+        assert spec["codes"]["janus-0.7.6-no-probe"]["probe"] is False
+        overhead = [j for s in spec["steps"] if s.get("group", "").startswith("overhead") for j in s["jobs"]]
+        assert len(overhead) == 10
+        assert all(j.get("disable_cache") and j["code"] == "janus-0.7.6-no-probe" for j in overhead)
+        assert spec["models"]["medium"]["sha256"] == e.WEIGHTS[x.MEDIUM]["sha256"]
+        assert ("medium-float32" in spec["models"]) is has_mps
 
 
 def test_the_driver_refuses_a_results_file_that_has_lines(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -335,6 +477,15 @@ def test_the_driver_refuses_a_results_file_that_has_lines(monkeypatch: pytest.Mo
     monkeypatch.setattr(sys, "argv", ["s5_experiments.py", "--only", "nonsense", "--out", str(tmp_path / "new.jsonl")])
     with pytest.raises(SystemExit):
         x.main()
+
+
+def test_the_driver_makes_relative_paths_absolute(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The experiments pass --out and --work to subprocesses that run in other folders."""
+    monkeypatch.chdir(tmp_path)
+    args = x.arguments(["--only", "cli", "--work", "work", "--out", "results.jsonl"])
+    assert args.out == tmp_path.resolve() / "results.jsonl" and args.work == tmp_path.resolve() / "work"
+    assert args.chosen == ["cli"]
+    assert x.arguments(["--out", "new.jsonl"]).work is None
 
 
 def test_snapshots_hold_names_and_times_only(tmp_path: Path) -> None:

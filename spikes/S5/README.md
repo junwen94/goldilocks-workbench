@@ -12,7 +12,9 @@ CPU in float64, and pinned checkpoints.
 
 - The separate janus environment, the uv cache and uv's own Python are installed into a work folder under
   `~/.cache/goldilocks-spikes/s5/`, never into the repository or goldilocks-agent's environment.
-- The MACE checkpoints are downloaded there by S5, checked against pinned sha256 digests, and passed to MACE as files,
+- The MACE checkpoints are downloaded there by S5 and kept only if their sha256 and size are the pinned ones. Every
+  step that loads a checkpoint first checks the file it loads, and refuses it otherwise. A float32 copy cannot be
+  pinned, so it is checked against the sha256 recorded when S5 made it. The checkpoints are passed to MACE as files,
   so MACE never downloads anything into `~/.cache/mace`.
 - Every AiiDA experiment makes its own profile ("s5") in a fresh folder there, as S2 and S3 do.
 - The driver compares the names and modification times under `~/.aiida` and `~/.cache/mace` before and after each
@@ -43,3 +45,5 @@ uv run python spikes/S5/s5_report.py ~/.cache/goldilocks-spikes/s5/results/macos
 ```
 
 `--only env,weights` runs some experiments; `--work DIR` reuses a work folder with the environments and checkpoints.
+`bash spikes/S5/run_container.sh DIR aiida` runs only the AiiDA experiment in the offline phase, and leaves out
+linux/amd64.

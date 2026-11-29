@@ -182,33 +182,87 @@ def last_error(stderr: str) -> str:
 # Weights
 
 
+class Refused(ValueError):
+    """A checkpoint that is not the file it must be. Nothing loads it: a MACE checkpoint is a pickled torch module, and
+    loading it runs code."""
+
+
+def check_pinned(path: Path, name: str) -> str:
+    """Returns the sha256 of checkpoint `name` at `path`, or refuses (Refused) unless the file has the size and sha256
+    pinned in WEIGHTS. Every step that loads a checkpoint calls this first, on the file it loads."""
+    spec = WEIGHTS[name]
+    if not path.is_file():
+        raise Refused(f"{path} does not exist")
+    if path.stat().st_size != spec["size"]:
+        raise Refused(f"{path} has {path.stat().st_size} bytes, not the {spec['size']} pinned for {name}")
+    digest = sha256(path)
+    if digest != spec["sha256"]:
+        raise Refused(f"{path} has sha256 {digest}, not the one pinned for {name}")
+    return digest
+
+
+def digest_file(copy: Path) -> Path:
+    """Where float32_copy records the sha256 of a copy it made."""
+    return copy.with_name(copy.name + ".sha256")
+
+
+def recorded_sha256(copy: Path) -> str | None:
+    record = digest_file(copy)
+    return record.read_text().strip() if record.is_file() else None
+
+
+def check_copy(path: Path) -> str:
+    """Returns the sha256 of a float32 copy, or refuses (Refused) unless it is the one recorded when float32_copy made
+    it. A copy cannot be pinned, since two copies of one checkpoint differ; the record ties it to the run that made it
+    from a pinned original."""
+    recorded = recorded_sha256(path)
+    if recorded is None or not path.is_file():
+        raise Refused(f"{path} or the record of its sha256 does not exist")
+    digest = sha256(path)
+    if digest != recorded:
+        raise Refused(f"{path} has sha256 {digest}, not the {recorded} recorded when it was made")
+    return digest
+
+
 def fetch_weights(name: str, folder: Path) -> dict[str, Any]:
-    """Downloads a pinned checkpoint and checks its sha256 and size before anything loads it. A MACE checkpoint is a
-    pickled torch module: loading it runs code, so the digest is checked first."""
+    """Downloads a pinned checkpoint under a temporary name and keeps it only if its sha256 and size are the pinned
+    ones; otherwise deletes it. Nothing loads the file here; the steps that do check it again (check_pinned)."""
     spec = WEIGHTS[name]
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{name}.model"
+    partial = folder / f"{name}.model.part"
     started = time.monotonic()
-    with urllib.request.urlopen(spec["url"], timeout=300) as response, path.open("wb") as stream:
+    with urllib.request.urlopen(spec["url"], timeout=300) as response, partial.open("wb") as stream:
         final_url = response.geturl()
         shutil.copyfileobj(response, stream)
-    digest = sha256(path)
+    digest, size = sha256(partial), partial.stat().st_size
+    with partial.open("rb") as stream:
+        is_zip = stream.read(4) == b"PK\x03\x04"
+    kept = digest == spec["sha256"] and size == spec["size"]
+    if kept:
+        partial.replace(path)
+    else:
+        partial.unlink()
     return {
         "name": name,
         "path": str(path),
         "seconds": round(time.monotonic() - started, 2),
-        "bytes": path.stat().st_size,
+        "bytes": size,
         "sha256": digest,
         "digest_matches": digest == spec["sha256"],
-        "size_matches": path.stat().st_size == spec["size"],
+        "size_matches": size == spec["size"],
+        "kept": kept,
         "served_from": final_url.split("/")[2],
-        "zip": path.read_bytes()[:4] == b"PK\x03\x04",
+        "zip": is_zip,
     }
 
 
-def float32_copy(env_dir: Path, source: Path, target: Path) -> dict[str, Any]:
-    """Writes the float32 copy that MPS needs (s5_float32.py) twice, and records whether the two files are identical,
-    which decides whether a digest can be pinned for the copy as well as for the original."""
+def float32_copy(env_dir: Path, name: str, source: Path, target: Path) -> dict[str, Any]:
+    """Writes the float32 copy that MPS needs (s5_float32.py) twice, from checkpoint `name` at `source` once it is
+    checked against its pin, and records whether the two files are identical, which decides whether a digest can be
+    pinned for the copy as well as for the original. The first becomes `target`, and its sha256 is recorded beside it
+    (digest_file) for check_copy."""
+    check_pinned(source, name)
     python = str(janus_paths(env_dir)["python"])
     runs: list[dict[str, Any]] = []
     for attempt in (1, 2):
@@ -227,6 +281,7 @@ def float32_copy(env_dir: Path, source: Path, target: Path) -> dict[str, Any]:
             }
         )
     shutil.copy2(Path(runs[0]["path"]), target)
+    digest_file(target).write_text(sha256(target) + "\n")
     return {
         "ok": True,
         "path": str(target),

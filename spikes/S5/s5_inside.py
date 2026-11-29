@@ -3,15 +3,16 @@ with a `janus` executable from a separate environment as the code.
 
 Runs under a run's AIIDA_PATH (s5_env.inside), with goldilocks-agent's locked environment, which has aiida-mlip but no
 torch or MACE. The driver passes a JSON spec: the codes (a label, the `janus` executable, that environment's Python
-and its versions), the checkpoints (a path and, where one is pinned, its sha256) and groups of jobs. Jobs run one at a
-time through the daemon, so each one's time from submission to the end is its own. Each code's prepend text names its
-versions (one Code per code version, the plan's resolution of D39), clears PYTHONPATH unless the code is marked
-"inherit", records which Python and packages the job would import, and writes a time stamp; its append text writes
-another, so the job's own run time can be told apart from AiiDA's. aiida-core 2.9.4's daemon gives its workers a
-PYTHONPATH made of the starting process's whole sys.path (aiida/engine/daemon/client.py, DaemonClient.get_env), and
-the jobs they start on localhost inherit it, so a program from another environment imports goldilocks-agent's
-packages first unless its job clears it. Outputs on localhost are read from the remote folder, as aiida-mlip 0.3.0's
-parsers also do.
+and its versions), the checkpoints (a path and the sha256 each must have) and groups of jobs. A checkpoint whose
+sha256 is not the one given is refused before any job can load it. Jobs run one at a time through the daemon, so each
+one's time from submission to the end is its own. Each code's prepend text names its versions (one Code per code
+version, the plan's resolution of D39), clears PYTHONPATH unless the code is marked "inherit", writes a time stamp
+and then, unless the code is marked "probe": false, records which Python and packages the job would import; its
+append text writes another stamp. The two stamps bracket all of the job's own commands, so the time AiiDA adds can be
+told apart from theirs. aiida-core 2.9.4's daemon gives its workers a PYTHONPATH made of the starting process's whole
+sys.path (aiida/engine/daemon/client.py, DaemonClient.get_env), and the jobs they start on localhost inherit it, so a
+program from another environment imports goldilocks-agent's packages first unless its job clears it. Outputs on
+localhost are read from the remote folder, as aiida-mlip 0.3.0's parsers also do.
 Usage: python s5_inside.py --spec SPEC.json --out FILE
 """
 
@@ -34,6 +35,7 @@ PROBE = (
     "print('typer=' + typer.__file__); print('PYTHONPATH=' + os.environ.get('PYTHONPATH', ''))"
 )
 STAMP = "import time; print(time.time())"
+POLL = 0.05  # s between the driver's own reads of a job's state; it adds at most this to a job's time
 
 
 def load() -> None:
@@ -74,48 +76,72 @@ def structure(name: str) -> Any:
     return StructureData(ase=atoms)
 
 
+def prepend_text(spec: dict[str, Any]) -> str:
+    """A code's prepend text: its versions, PYTHONPATH cleared unless the code is marked "inherit", the first stamp,
+    then the probe unless the code is marked "probe": false."""
+    python = spec["python"]
+    return "\n".join(
+        [
+            f"# {spec['versions']} (S5)",
+            *([] if spec.get("inherit") else ["unset PYTHONPATH"]),
+            f'"{python}" -c "{STAMP}" > s5-start.txt',
+            *([f'"{python}" -c "{PROBE}" > s5-probe.txt 2>&1'] if spec.get("probe", True) else []),
+        ]
+    )
+
+
+def append_text(spec: dict[str, Any]) -> str:
+    return f'"{spec["python"]}" -c "{STAMP}" > s5-end.txt'
+
+
 def create_code(label: str, spec: dict[str, Any]) -> Any:
     from aiida.orm import InstalledCode, load_computer
 
-    python = spec["python"]
     code = InstalledCode(
         computer=load_computer("localhost"),
         filepath_executable=spec["janus"],
         label=label,
         default_calc_job_plugin="mlip.sp",
-        prepend_text="\n".join(
-            [
-                f"# {spec['versions']} (S5)",
-                *([] if spec.get("inherit") else ["unset PYTHONPATH"]),
-                f'"{python}" -c "{PROBE}" > s5-probe.txt 2>&1',
-                f'"{python}" -c "{STAMP}" > s5-start.txt',
-            ]
-        ),
-        append_text=f'"{python}" -c "{STAMP}" > s5-end.txt',
+        prepend_text=prepend_text(spec),
+        append_text=append_text(spec),
     )
     return code.store()
 
 
+def refusal(label: str, model_hash: str, expected: str | None) -> str | None:
+    """Why a checkpoint must not be used, or None: its sha256 (aiida-mlip's model_hash) must be the one given."""
+    if not expected:
+        return f"model {label}: the spec gives no sha256 for it"
+    if model_hash != expected:
+        return f"model {label}: sha256 {model_hash} is not the expected {expected}"
+    return None
+
+
 def create_models(models: dict[str, dict[str, Any]], out: Path) -> dict[str, Any]:
+    """ModelData nodes for the checkpoints. aiida-mlip 0.3.0 hashes the file when the node is made (data/model.py,
+    set_file) and later copies the stored file into each job's folder, so the hash is checked before the node is stored,
+    and a checkpoint that fails is refused before any job exists."""
     from aiida.plugins import DataFactory
 
     model_data: Any = DataFactory("mlip.modeldata")
     nodes = {}
     for label, spec in models.items():
-        node = model_data.from_local(spec["path"], architecture="mace_mp").store()
-        nodes[label] = node
-        write(
-            out,
-            {
-                "group": "models",
-                "model": label,
-                "pk": node.pk,
-                "model_hash": node.model_hash,
-                "pinned": spec.get("sha256"),
-                "matches_pin": node.model_hash == spec["sha256"] if spec.get("sha256") else None,
-                "bytes": Path(spec["path"]).stat().st_size,
-            },
-        )
+        node = model_data.from_local(spec["path"], architecture="mace_mp")
+        refused = refusal(label, node.model_hash, spec.get("sha256"))
+        entry = {
+            "group": "models",
+            "model": label,
+            "model_hash": node.model_hash,
+            "expected": spec.get("sha256"),
+            "pinned": bool(spec.get("pinned")),
+            "matches": refused is None,
+            "bytes": Path(spec["path"]).stat().st_size,
+        }
+        if refused:
+            write(out, entry)
+            raise SystemExit(refused)
+        nodes[label] = node.store()
+        write(out, entry | {"pk": node.pk})
     return nodes
 
 
@@ -157,7 +183,7 @@ def wait(pk: int, timeout: float) -> Any:
         node = load_node(pk)
         if node.is_terminated or time.monotonic() > deadline:
             return node
-        time.sleep(0.25)
+        time.sleep(POLL)
 
 
 def remote_text(node: Any, name: str) -> str | None:
@@ -176,12 +202,19 @@ def retrieved_text(node: Any, name: str) -> str | None:
         return str(stream.read())
 
 
-def stamps(node: Any) -> float | None:
-    start, end = remote_text(node, "s5-start.txt"), remote_text(node, "s5-end.txt")
+def elapsed(start: str | None, end: str | None) -> float | None:
+    """Seconds between the job's two stamps (STAMP's output), or None if either is missing or not a number."""
     try:
         return round(float(end or "") - float(start or ""), 2)
     except ValueError:
         return None
+
+
+def log_facts(log: str) -> dict[str, Any]:
+    """What janus-core 0.7.6's log of a relaxation says: the last "Max force" it reports (None if it reports none),
+    and whether it warned that the optimisation has not converged."""
+    forces = re.findall(r"Max force: ([0-9.eE+-]+)", log)
+    return {"log_max_force": float(forces[-1]) if forces else None, "log_not_converged": "has not converged" in log}
 
 
 def probe(text: str | None) -> dict[str, str]:
@@ -210,7 +243,7 @@ def summary(node: Any) -> dict[str, Any]:
         "exit_message": node.exit_message,
         "cached_from": node.base.caching.get_cache_source(),
         "outputs": sorted(node.outputs),
-        "janus_seconds": stamps(node),
+        "own_seconds": elapsed(remote_text(node, "s5-start.txt"), remote_text(node, "s5-end.txt")),
         "probe": probe(remote_text(node, "s5-probe.txt")),
         "stderr": notable(retrieved_text(node, "_scheduler-stderr.txt") or remote_text(node, "_scheduler-stderr.txt")),
     }
@@ -228,10 +261,7 @@ def summary(node: Any) -> dict[str, Any]:
         entry["volume_per_atom"] = atoms.get_volume() / len(atoms)
         entry["frames"] = node.outputs.traj_output.numsteps
     if "log_output" in node.outputs:
-        log = node.outputs.log_output.get_content()
-        forces = re.findall(r"Max force: ([0-9.eE+-]+)", log)
-        entry["log_max_force"] = float(forces[-1]) if forces else None
-        entry["log_not_converged"] = "has not converged" in log
+        entry |= log_facts(node.outputs.log_output.get_content())
     return entry
 
 

@@ -7,8 +7,8 @@ experiment can run without the network (the Linux container's second phase does)
             Python folder (a cold install), then again from the warm cache; the imports a single point needs, timed
             the first and the second time; the same project resolved now without its typer bound, and with
             janus-core 0.9.9, each started once (`janus --version`)
-  weights   MACE-MP-0 small and medium downloaded and checked against their pinned sha256 and size; a float32 copy of
-            each, made twice, for MPS
+  weights   MACE-MP-0 small and medium downloaded under a temporary name and kept only if their sha256 and size are
+            the pinned ones; a float32 copy of each, made twice, for MPS
   numerics  s5_numerics.py in the janus environment, for each checkpoint: CPU float64 and float32, MPS float32
   cli       `janus singlepoint` run directly with the command line aiida-mlip 0.3.0 builds: three times with
             janus-core 0.7.6, once with 0.9.9
@@ -17,6 +17,8 @@ experiment can run without the network (the Linux container's second phase does)
             daemon's PYTHONPATH, janus-core 0.9.9, the environment without the typer bound, MPS with the float64
             checkpoint); repeats with caching on, of a finished job and of failed ones; and the time AiiDA adds to a
             short job, at presto's poll interval and at 0.1 s
+Every step that loads a checkpoint checks the file it loads first, and refuses it otherwise: an original against its
+pinned sha256 and size, a float32 copy against the sha256 recorded when it was made (s5_env.check_pinned, check_copy).
 Before and after, the names and modification times under ~/.aiida and ~/.cache/mace are compared, never their
 contents. Results are JSON lines in --out; the driver refuses a results file that already has lines, so two runs are
 never mixed.
@@ -40,6 +42,7 @@ import s5_env as e
 
 Writer = Callable[[dict[str, Any]], None]
 CHECKPOINTS = ("mace-mp-0-small", "mace-mp-0-medium")
+MEDIUM = "mace-mp-0-medium"
 ENVS = {"locked": "janus-env", "warm": "janus-env-warm", "typer": "janus-env-typer", "newest": "janus-env-newest"}
 TYPER_BOUND = '  "typer<0.29",\n'
 
@@ -114,14 +117,16 @@ def experiment_env(w: Work, write: Writer) -> None:
 def experiment_weights(w: Work, write: Writer) -> None:
     for name in CHECKPOINTS:
         entry = e.fetch_weights(name, w.weights)
-        if entry["digest_matches"]:
-            entry["float32"] = e.float32_copy(w.env("locked"), w.model(name), w.model(name, float32=True))
+        if entry["kept"]:
+            entry["float32"] = e.float32_copy(w.env("locked"), name, w.model(name), w.model(name, float32=True))
         write({"experiment": "weights", **entry})
 
 
 def experiment_numerics(w: Work, out: Path, write: Writer) -> None:
     python = e.janus_paths(w.env("locked"))["python"]
     for name in CHECKPOINTS:
+        e.check_pinned(w.model(name), name)
+        e.check_copy(w.model(name, float32=True))
         args = [str(python), str(e.HERE / "s5_numerics.py"), "--model", str(w.model(name))]
         args += ["--model32", str(w.model(name, float32=True)), "--label", name, "--out", str(out)]
         started = time.monotonic()
@@ -165,7 +170,8 @@ def experiment_cli(w: Work, write: Writer) -> None:
             folder = w.root / "cli" / f"{kind}-{attempt}"
             shutil.rmtree(folder, ignore_errors=True)
             folder.mkdir(parents=True)
-            shutil.copy2(w.model("mace-mp-0-medium"), folder / "mlff.model")
+            shutil.copy2(w.model(MEDIUM), folder / "mlff.model")
+            e.check_pinned(folder / "mlff.model", MEDIUM)
             python = str(e.janus_paths(w.env("locked"))["python"])
             subprocess.run([python, "-c", WRITE_SI, str(folder / "aiida.xyz")], check=True, capture_output=True)
             janus = str(e.janus_paths(env_dir)["janus"])
@@ -184,10 +190,15 @@ def code_spec(w: Work, kind: str) -> dict[str, Any]:
 
 
 def aiida_spec(w: Work) -> dict[str, Any]:
+    """The codes, checkpoints and jobs of the AiiDA experiment. Each checkpoint carries the sha256 s5_inside.py
+    requires of it. The short jobs that time AiiDA run a code without the probe, so that their time from submission to
+    the end is a plain job's."""
+
     def job(name: str, calc: str = "sp", structure: str = "Si-rattled", **extra: Any) -> dict[str, Any]:
         return {"name": name, "calc": calc, "code": "janus-0.7.6", "model": "medium", "structure": structure} | extra
 
-    medium = "mace-mp-0-medium"
+    pinned = {"path": str(w.model(MEDIUM)), "sha256": e.WEIGHTS[MEDIUM]["sha256"], "pinned": True}
+    models = {"medium": pinned, "medium-again": dict(pinned)}
     basic = [
         job("sp-cpu-float64"),
         job("opt-cpu-float64", calc="opt", structure="Si-stretched", inputs={"opt_cell_fully": True}),
@@ -203,26 +214,26 @@ def aiida_spec(w: Work) -> dict[str, Any]:
     if mac():
         basic.append(job("sp-mps-float32", model="medium-float32", device="mps", precision="float32"))
         failures.append(job("sp-mps-original", device="mps", precision="float32"))
+        copy = w.model(MEDIUM, float32=True)
+        models["medium-float32"] = {"path": str(copy), "sha256": e.recorded_sha256(copy), "pinned": False}
     caching = [
         job("sp-cpu-float64-again"),
         job("sp-cpu-float64-model-again", model="medium-again"),
         job("sp-po-again", structure="Po"),
         job("sp-inherited-env-again", code="janus-0.7.6-inherited", structure="Si-seed-31"),
     ]
-    overhead = [job(f"sp-seed-{n}", structure=f"Si-seed-{n}", disable_cache=True) for n in range(11, 16)]
-    overhead_fast = [job(f"sp-seed-{n}", structure=f"Si-seed-{n}", disable_cache=True) for n in range(21, 26)]
+    timing: dict[str, Any] = {"code": "janus-0.7.6-no-probe", "disable_cache": True}
+    overhead = [job(f"sp-seed-{n}", structure=f"Si-seed-{n}", **timing) for n in range(11, 16)]
+    overhead_fast = [job(f"sp-seed-{n}", structure=f"Si-seed-{n}", **timing) for n in range(21, 26)]
     return {
         "codes": {
             "janus-0.7.6": code_spec(w, "locked"),
             "janus-0.7.6-inherited": code_spec(w, "locked") | {"inherit": True},
+            "janus-0.7.6-no-probe": code_spec(w, "locked") | {"probe": False},
             "janus-newest": code_spec(w, "newest"),
             "janus-typer": code_spec(w, "typer"),
         },
-        "models": {
-            "medium": {"path": str(w.model(medium)), "sha256": e.WEIGHTS[medium]["sha256"]},
-            "medium-again": {"path": str(w.model(medium)), "sha256": e.WEIGHTS[medium]["sha256"]},
-            "medium-float32": {"path": str(w.model(medium, float32=True))},
-        },
+        "models": models,
         "steps": [
             {"group": "basic", "jobs": basic},
             {"group": "failures", "jobs": failures},
@@ -235,12 +246,15 @@ def aiida_spec(w: Work) -> dict[str, Any]:
 
 
 def experiment_aiida(w: Work, out: Path, write: Writer) -> None:
+    e.check_pinned(w.model(MEDIUM), MEDIUM)
+    if mac():
+        e.check_copy(w.model(MEDIUM, float32=True))
     run = e.new_run("aiida")
     write({"experiment": "aiida", "group": "profile", "run": str(run), "presto": e.setup_profile(run)})
     spec_file = run / "spec.json"
     spec_file.write_text(json.dumps(aiida_spec(w), indent=1))
-    e.daemon_start(run)
     try:
+        e.daemon_start(run)
         done = e.inside(run, "--spec", str(spec_file), "--out", str(out))
         if done.returncode:
             write({"experiment": "aiida", "group": "error", "error": done.stderr[-3000:]})
@@ -252,18 +266,28 @@ def experiment_aiida(w: Work, out: Path, write: Writer) -> None:
 EXPERIMENTS = ("env", "weights", "numerics", "cli", "aiida")
 
 
-def main() -> None:
+def arguments(argv: list[str] | None = None) -> argparse.Namespace:
+    """The command line, with --out and --work made absolute: the experiments run subprocesses in other folders and
+    pass these paths to them."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--only", default=",".join(EXPERIMENTS))
     parser.add_argument("--work", type=Path, help="the folder for environments and checkpoints (default: a new one)")
     parser.add_argument("--out", type=Path, default=e.ROOT / "results" / f"{time.strftime('%Y%m%d-%H%M%S')}.jsonl")
-    args = parser.parse_args()
-    chosen = [x for x in args.only.split(",") if x]
-    unknown = sorted(set(chosen) - set(EXPERIMENTS))
+    args = parser.parse_args(argv)
+    args.chosen = [x for x in args.only.split(",") if x]
+    unknown = sorted(set(args.chosen) - set(EXPERIMENTS))
     if unknown:
         parser.error(f"unknown experiments: {unknown}")
+    args.out = args.out.expanduser().resolve()
+    args.work = args.work.expanduser().resolve() if args.work else None
     if args.out.exists() and args.out.stat().st_size:
         parser.error(f"{args.out} already has results; give a new --out")
+    return args
+
+
+def main() -> None:
+    args = arguments()
+    chosen = args.chosen
     args.out.parent.mkdir(parents=True, exist_ok=True)
     w = Work(args.work or e.new_run("work"))
     w.root.mkdir(parents=True, exist_ok=True)

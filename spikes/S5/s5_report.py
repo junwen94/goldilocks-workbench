@@ -141,20 +141,20 @@ def aiida_jobs(records: list[Record]) -> list[Record]:
 
 def added_seconds(records: list[Record], group: str) -> Record | None:
     """For one group of short jobs that finished and were not taken from the cache: the median time from submission to
-    the end, the median time the job's own commands took (between its two stamps), and the median difference, which
-    AiiDA adds."""
+    the end, the median time the job's own commands took (between its two stamps, which bracket all of them), and the
+    median difference, which AiiDA adds (with the driver's polling, at most s5_inside.POLL)."""
     jobs = [
         j
         for j in aiida_jobs(records)
-        if j["group"] == group and j.get("exit_status") == 0 and j.get("janus_seconds") and not j.get("cached_from")
+        if j["group"] == group and j.get("exit_status") == 0 and j.get("own_seconds") and not j.get("cached_from")
     ]
     if not jobs:
         return None
     return {
         "jobs": len(jobs),
         "total": statistics.median(j["seconds"] for j in jobs),
-        "janus": statistics.median(j["janus_seconds"] for j in jobs),
-        "added": statistics.median(j["seconds"] - j["janus_seconds"] for j in jobs),
+        "own": statistics.median(j["own_seconds"] for j in jobs),
+        "added": statistics.median(j["seconds"] - j["own_seconds"] for j in jobs),
     }
 
 
@@ -413,7 +413,8 @@ def section_aiida(records: list[Record]) -> str:
         return ""
     out = ["### aiida-mlip through the daemon\n"]
     for r in by(records, experiment="aiida", group="models"):
-        out.append(f"- model {r['model']}: hash matches pin {r['matches_pin']}, {r['bytes']} bytes")
+        against = "its pin" if r["pinned"] else "the digest recorded when it was made"
+        out.append(f"- model {r['model']}: sha256 matches {against}: {r['matches']}, {r['bytes']} bytes")
     for r in by(records, experiment="aiida", group="computer"):
         out.append(
             f"- localhost: poll interval {r['minimum_job_poll_interval']} s, safe interval {r['safe_interval']} s"
@@ -426,7 +427,7 @@ def section_aiida(records: list[Record]) -> str:
             j.get("exit_status"),
             "yes" if j.get("cached_from") else "no",
             j.get("seconds"),
-            "-" if j.get("cached_from") else j.get("janus_seconds"),
+            "-" if j.get("cached_from") else j.get("own_seconds"),
             packages_from(j),
             job_outcome(j),
         ]
@@ -438,7 +439,7 @@ def section_aiida(records: list[Record]) -> str:
     for group in sorted({j["group"] for j in jobs if j["group"].startswith("overhead")}):
         a = added_seconds(records, group)
         if a:
-            own, added = f"{a['janus']:.2f} s of their own", f"{a['added']:.2f} s added"
+            own, added = f"{a['own']:.2f} s of their own", f"{a['added']:.2f} s added"
             out.append(f"\n{group}: {a['jobs']} jobs, median {a['total']:.2f} s in all, {own}, {added}")
     return "\n".join(out) + "\n"
 
