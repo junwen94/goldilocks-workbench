@@ -12,7 +12,8 @@ An entry is checked when it is made, and every problem is reported at once:
 - the input model, and every object inside it, refuses unknown keys (``extra="forbid"``; plan, M1);
 - there is at least one example, and each example's arguments, sent as JSON as the model sends them, are valid
   (D10; plan, M1);
-- every number and every ``Value`` in the input and return schemas has a declared unit (D10).
+- every number and every ``Value`` in the input and return schemas has a declared unit (D10), and in the result a
+  number whose unit is not ``1`` is a ``Value``, which carries an evidence kind (hook 7; plan, owner's decision 15).
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from typing import Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
-from goldilocks_workbench.contracts.values import CARRIES_UNIT_KEY, UNIT_KEY
+from goldilocks_workbench.contracts.values import CARRIES_UNIT_KEY, DIMENSIONLESS, UNIT_KEY
 from goldilocks_workbench.registry.side_effects import SideEffect
 
 TOOL_ID: Final = re.compile(r"[a-z][a-z0-9_]*:[a-z][a-z0-9_]*")
@@ -158,45 +159,50 @@ class ToolSpec:
 
 def schema_problems(schema: Mapping[str, Any], *, role: str, arguments: bool) -> list[str]:
     """What a tool's JSON schema lacks: a unit on every number and every record that carries one, such as ``Value``
-    (D10), and, for arguments, the refusal of unknown keys on every object (plan, M1). A unit on a field covers its
-    items, entries and branches; a record that carries its own unit is not looked into."""
+    (D10); in a result, a ``Value`` for every number whose unit is not ``1`` (hook 7; owner's decision 15); for
+    arguments, the refusal of unknown keys on every object (plan, M1). A unit on a field covers its items, entries
+    and branches; a record that carries its own unit is not looked into."""
     definitions: Mapping[str, Any] = schema.get("$defs", {})
     problems: list[str] = []
-    visited: set[tuple[str, bool]] = set()
+    visited: set[tuple[str, str | None]] = set()
 
-    def walk(node: object, path: str, has_unit: bool) -> None:
+    def walk(node: object, path: str, unit: str | None) -> None:
         if not isinstance(node, Mapping):
             return
         where = f"{role} field {path}" if path else f"the {role}"
-        has_unit = has_unit or UNIT_KEY in node
+        declared = node.get(UNIT_KEY)
+        unit = declared if isinstance(declared, str) else unit
         reference = node.get("$ref")
         if isinstance(reference, str) and reference.startswith("#/$defs/"):
-            seen = (reference.removeprefix("#/$defs/"), has_unit)
+            seen = (reference.removeprefix("#/$defs/"), unit)
             if seen not in visited:
                 visited.add(seen)
-                walk(definitions.get(seen[0]), path, has_unit)
+                walk(definitions.get(seen[0]), path, unit)
             return
         if node.get(CARRIES_UNIT_KEY):
-            if not has_unit:
+            if unit is None:
                 problems.append(f"{where} is a {node.get('title', 'record')} with no unit")
             return
-        if _is_number(node) and not has_unit:
-            problems.append(f"{where} is a number with no unit")
+        if _is_number(node):
+            if unit is None:
+                problems.append(f"{where} is a number with no unit")
+            elif not arguments and unit != DIMENSIONLESS:
+                problems.append(f"{where} is a number in {unit}; a result with a unit other than 1 is a Value")
         if arguments and "properties" in node and node.get("additionalProperties") is not False:
             problems.append(f"{where} does not refuse unknown keys (extra='forbid')")
         for name, child in node.get("properties", {}).items():
-            walk(child, f"{path}.{name}" if path else name, False)
+            walk(child, f"{path}.{name}" if path else name, None)
         for child in node.get("patternProperties", {}).values():
-            walk(child, f"{path}[]", has_unit)
+            walk(child, f"{path}[]", unit)
         for key in ("items", "additionalProperties"):
-            walk(node.get(key), f"{path}[]", has_unit)
+            walk(node.get(key), f"{path}[]", unit)
         for index, child in enumerate(node.get("prefixItems", ())):
-            walk(child, f"{path}[{index}]", has_unit)
+            walk(child, f"{path}[{index}]", unit)
         for key in ("anyOf", "oneOf", "allOf"):
             for child in node.get(key, ()):
-                walk(child, path, has_unit)
+                walk(child, path, unit)
 
-    walk(schema, "", False)
+    walk(schema, "", None)
     return problems
 
 

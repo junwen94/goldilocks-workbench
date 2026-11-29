@@ -78,17 +78,15 @@ def has(problems: tuple[str, ...], text: str) -> bool:
 
 
 def schema_problems_of(field_type: Any, *, role: str = "result") -> tuple[str, ...]:
-    """The problems of a model with one field of this type, as the input or the result."""
+    """The schema problems of a model with one field of this type, as the input or the result."""
     model = type("M", (BaseModel,), {"__annotations__": {"x": field_type}, "model_config": FORBID})
+    changes: dict[str, Any] = {"return_model": model}
     if role == "input":
-        example = Example(args={"x": None}, shows="any")
-        with pytest.raises(RegistryError) as raised:
-            make(input_model=model, examples=(example,))
-        return tuple(p for p in raised.value.problems if "example" not in p)
+        changes = {"input_model": model, "examples": (Example(args={}, shows="no arguments"),)}
     try:
-        make(return_model=model)
+        make(**changes)
     except RegistryError as error:
-        return error.problems
+        return tuple(problem for problem in error.problems if "example" not in problem)
     return ()
 
 
@@ -248,11 +246,11 @@ def test_a_number_or_value_without_a_unit_is_refused(field_type: Any, expected: 
 @pytest.mark.parametrize(
     "field_type",
     [
-        Annotated[float, Unit("Ry")],
+        Annotated[float, Unit(DIMENSIONLESS)],
         Annotated[Value, Unit("eV")],
         Annotated[Value, Unit("eV")] | None,
         Annotated[list[Value], Unit("eV")],
-        Annotated[dict[Element, float], Unit("uB")],
+        Annotated[dict[Element, int], Unit(DIMENSIONLESS)],
         Literal["auto", "manual"],
         Literal[True, "auto"],
         bool,
@@ -261,6 +259,20 @@ def test_a_number_or_value_without_a_unit_is_refused(field_type: Any, expected: 
 )
 def test_declared_units_texts_booleans_and_recursive_models_pass(field_type: Any) -> None:
     assert schema_problems_of(field_type) == ()
+
+
+@pytest.mark.parametrize(
+    ("field_type", "path", "unit"),
+    [
+        (Annotated[float, Unit("Ry")], "x", "Ry"),
+        (Annotated[list[float], Unit("eV")], "x[]", "eV"),
+        (Annotated[dict[Element, float], Unit("uB")], "x[]", "uB"),
+    ],
+)
+def test_a_result_number_with_a_unit_other_than_1_must_be_a_value(field_type: Any, path: str, unit: str) -> None:
+    expected = f"result field {path} is a number in {unit}; a result with a unit other than 1 is a Value"
+    assert schema_problems_of(field_type) == (f"databases:search: {expected}",)
+    assert schema_problems_of(field_type, role="input") == ()
 
 
 def test_a_value_argument_needs_a_unit_too() -> None:
