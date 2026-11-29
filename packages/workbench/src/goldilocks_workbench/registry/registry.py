@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import dataclasses
 import difflib
-import json
 import re
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager
@@ -33,7 +32,7 @@ from types import MappingProxyType
 from typing import Any, ClassVar, Final
 
 from goldilocks_workbench.registry.side_effects import SideEffect
-from goldilocks_workbench.registry.spec import Form, RegistryError, ToolSpec
+from goldilocks_workbench.registry.spec import Form, RegistryError, ToolSpec, frozen_json, is_json
 
 FORMS_OF_PACKAGE: Final[Mapping[str, frozenset[Form]]] = MappingProxyType(
     {
@@ -92,7 +91,6 @@ class ToolModule:
     """Every tool module is official: tool groups are modules in this repository (D10)."""
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "limits", _frozen_limits(self.limits))
         problems: list[str] = []
         if not MODULE_NAME.fullmatch(self.name):
             problems.append("the name is not lower-case letters, digits and underscores")
@@ -106,15 +104,18 @@ class ToolModule:
             problems.append(f"{outside} cannot import {self.package}, so cannot offer it")
         if not self.forms:
             problems.append("no form offers it")
+        light = " and ".join(sorted(self.forms & LIGHT_FORMS))
         for tool in self.tools:
             if tool.forms is not None and not tool.forms <= self.forms:
                 outside = " and ".join(sorted(tool.forms - self.forms))
                 problems.append(f"{tool.id} names {outside}, which does not offer its module")
-            light = " and ".join(sorted(self.forms_of(tool) & LIGHT_FORMS))
             reason = NOT_IN_LIGHT_FORMS.get(tool.side_effect)
             if light and reason:
                 problems.append(f"{tool.id} is {tool.side_effect.value}, which {light} cannot offer: {reason}")
-        problems += _limit_problems(self.limits, self.forms)
+        limit_problems = _limit_problems(self.limits, self.forms)
+        problems += limit_problems
+        if not limit_problems:
+            object.__setattr__(self, "limits", MappingProxyType({f: frozen_json(v) for f, v in self.limits.items()}))
         problems += [
             f"{tool.id} is {tool.side_effect.value}, so the module needs stand-ins for its examples (offline)"
             for tool in self.tools
@@ -148,23 +149,22 @@ class ToolModule:
         return self if tools == self.tools else dataclasses.replace(self, tools=tools)
 
 
-def _frozen_limits(limits: Mapping[Form, Mapping[str, Any]]) -> Mapping[Form, Mapping[str, Any]]:
-    return MappingProxyType({form: MappingProxyType(dict(values)) for form, values in limits.items()})
-
-
-def _limit_problems(limits: Mapping[Form, Mapping[str, Any]], forms: frozenset[Form]) -> list[str]:
+def _limit_problems(limits: object, forms: frozenset[Form]) -> list[str]:
+    if not isinstance(limits, Mapping):
+        return ["its limits are not a mapping from form to limits"]
     problems: list[str] = []
     for form, values in limits.items():
         if form not in forms:
             problems.append(f"it sets limits for {form}, which does not offer it")
+        if not isinstance(values, Mapping):
+            problems.append(f"the limits for {form} are not a mapping from name to value")
+            continue
         problems += [
             f"the limit {name!r} is not lower-case letters, digits and underscores"
             for name in values
             if not (isinstance(name, str) and LIMIT_NAME.fullmatch(name))
         ]
-        try:
-            json.dumps(dict(values), allow_nan=False)
-        except (TypeError, ValueError):
+        if not is_json(dict(values)):
             problems.append(f"the limits for {form} are not JSON values")
     return problems
 

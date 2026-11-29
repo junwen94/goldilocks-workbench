@@ -64,13 +64,11 @@ def registered_texts() -> list[Text]:
     from goldilocks_workbench.registry import ToolSpec, interfaces_text
 
     texts: list[Text] = []
-    tools: dict[str, ToolSpec] = {}
+    tools: dict[ToolSpec, None] = {}
     for profile in (chat(), agent(), ada()):
         texts.append(Text("prompts.catalogue", f"the {profile.form} catalogue", profile.catalogue))
-        tools |= {tool.id: tool for tool in profile.tools}
-    texts += [
-        Text("prompts.step_two", f"{tool_id}'s interface", interfaces_text([tool])) for tool_id, tool in tools.items()
-    ]
+        tools |= dict.fromkeys(profile.tools)
+    texts += [Text("prompts.step_two", f"{tool.id}'s interface", interfaces_text([tool])) for tool in tools]
     return texts
 
 
@@ -265,7 +263,7 @@ def text_problems(texts: Iterable[Text], budgets_text: str, count: Count) -> lis
             line_limit = limits["prompts"]["catalogue_line"]
             problems += [
                 f"{where}: line {number} has {count(line)} tokens, over its budget of {line_limit}"
-                for number, line in enumerate(entry.text.splitlines(), start=1)
+                for number, line in enumerate(entry.text.split("\n"), start=1)
                 if count(line) > line_limit
             ]
     return problems

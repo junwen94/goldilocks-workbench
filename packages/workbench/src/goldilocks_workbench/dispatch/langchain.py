@@ -38,11 +38,12 @@ from langgraph.errors import GraphBubbleUp, is_invalid_resume
 from langgraph.prebuilt import ToolNode
 from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.types import Command
+from pydantic import SkipValidation
 
 from goldilocks_workbench.contracts.errors import ErrorEnvelope
 from goldilocks_workbench.dispatch.call import Outcome, adispatch, dispatch, envelope_content, failure, unknown_tool
 from goldilocks_workbench.dispatch.store import ResultStore
-from goldilocks_workbench.registry.spec import Form, ToolContext, ToolSpec
+from goldilocks_workbench.registry.spec import Form, ToolContext, ToolSpec, frozen_json
 
 if TYPE_CHECKING:
     from goldilocks_workbench.registry.registry import Registry
@@ -61,7 +62,8 @@ class RegistryTool(BaseTool):
     spec: ToolSpec
     store: ResultStore
     form: Form | None = None
-    limits: Mapping[str, Any] = {}
+    limits: SkipValidation[Mapping[str, Any]] = MappingProxyType({})
+    """Kept as given, read-only all the way down: pydantic would turn it into a dict that a call could change."""
 
     def __init__(
         self, spec: ToolSpec, store: ResultStore, *, form: Form | None = None, limits: Mapping[str, Any] | None = None
@@ -73,7 +75,7 @@ class RegistryTool(BaseTool):
             spec=spec,
             store=store,
             form=form,
-            limits=MappingProxyType(dict(limits or {})),
+            limits=frozen_json(dict(limits or {})),
         )
 
     def run(self, *args: Any, **kwargs: Any) -> Any:

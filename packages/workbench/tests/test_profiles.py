@@ -99,11 +99,12 @@ def test_a_tool_cannot_name_a_form_its_module_does_not_offer_or_no_form() -> Non
         tool("dft:review", forms=frozenset())
 
 
-def test_a_sandbox_tool_kept_from_the_light_forms_may_sit_in_a_module_they_offer() -> None:
+def test_a_sandbox_tool_never_sits_in_a_module_the_light_forms_offer_whatever_its_own_forms() -> None:
     script = tool("files:script", side_effect=SideEffect.SANDBOX, forms=frozenset({Form.AGENT}))
-    assert module("files", tool("files:read"), script).forms_of(script) == {Form.AGENT}
     with pytest.raises(RegistryError, match="which ada and chat cannot offer"):
-        module("files", tool("files:script", side_effect=SideEffect.SANDBOX))
+        module("files", tool("files:read"), script)
+    agent_only = module("files", tool("files:read"), script, forms=frozenset({Form.AGENT}))
+    assert agent_only.forms_of(script) == {Form.AGENT}
 
 
 def test_the_forms_a_tool_names_change_its_content_hash() -> None:
@@ -113,11 +114,30 @@ def test_the_forms_a_tool_names_change_its_content_hash() -> None:
 # Limits a form sets on a module
 
 
-def test_a_module_sets_limits_per_form_as_json_values_kept_frozen() -> None:
-    builder = module("builder", tool("builder:supercell"), limits={Form.CHAT: {"max_atoms": 500, "max_seconds": 30}})
-    assert builder.limits[Form.CHAT] == {"max_atoms": 500, "max_seconds": 30}
+def test_a_module_sets_limits_per_form_as_json_values_kept_frozen_all_the_way_down() -> None:
+    given = {"max_atoms": 500, "max_seconds": 30, "tasks": ["scf", "relax"], "per_task": {"scf": {"cores": 4}}}
+    builder = module("builder", tool("builder:supercell"), limits={Form.CHAT: given})
+    given["tasks"].append("phonons")  # type: ignore[attr-defined]
+    held = builder.limits[Form.CHAT]
+    assert held["tasks"] == ("scf", "relax") and held["per_task"]["scf"]["cores"] == 4
     with pytest.raises(TypeError):
-        builder.limits[Form.CHAT]["max_atoms"] = 1  # type: ignore[index]
+        held["max_atoms"] = 1  # type: ignore[index]
+    with pytest.raises(TypeError):
+        held["per_task"]["scf"]["cores"] = 64
+
+
+def test_a_call_cannot_change_the_limits_the_next_call_sees() -> None:
+    def greedy(args: Query, context: ToolContext) -> Seen:
+        try:
+            context.limits["max_atoms"] = 10**9  # type: ignore[index]
+        except TypeError:
+            pass
+        return echo(args, context)
+
+    builder = module("builder", tool("builder:supercell", run=greedy), limits={Form.CHAT: {"max_atoms": 5}})
+    [chat] = langchain_tools(Registry([builder]), MemoryStore(), form=Form.CHAT)
+    first, second = (json.loads(chat.invoke({"formula": "Si"}))["result"]["max_atoms"] for _ in range(2))
+    assert first == second == 5
 
 
 @pytest.mark.parametrize(
@@ -127,6 +147,8 @@ def test_a_module_sets_limits_per_form_as_json_values_kept_frozen() -> None:
         ({Form.CHAT: {"Max-Atoms": 1}}, "is not lower-case letters"),
         ({Form.CHAT: {"max_atoms": object()}}, "are not JSON values"),
         ({Form.CHAT: {"max_atoms": float("nan")}}, "are not JSON values"),
+        ({Form.CHAT: {"nested": {1: 2}}}, "are not JSON values"),
+        ({Form.CHAT: [("max_atoms", 1)]}, "are not a mapping from name to value"),
     ],
 )
 def test_a_module_s_limits_name_its_forms_and_hold_json_values(limits: dict[Form, Any], problem: str) -> None:
@@ -194,15 +216,29 @@ def test_at_run_time_the_catalogue_leaves_out_what_cannot_run_here() -> None:
     assert len(catalogue(registry).splitlines()) == 3
 
 
-def test_a_recipe_has_a_name_and_a_one_line_summary() -> None:
-    with pytest.raises(ValueError, match="one-line summary"):
+def test_a_recipe_is_named_as_a_recipe_with_a_one_line_summary_and_no_tool_s_name() -> None:
+    with pytest.raises(ValueError, match="one non-empty line"):
         Recipe("recipe_x", "two\nlines")
+    with pytest.raises(ValueError, match="one non-empty line"):
+        Recipe("recipe_x", "a carriage\rreturn")
+    with pytest.raises(ValueError, match="'recipe_'"):
+        Recipe("one_material", "Task 1.")
+    registry = Registry([module("recipe", tool("recipe:one"))])
+    with pytest.raises(ValueError, match="a recipe and a tool share a name: recipe_one"):
+        catalogue(registry, [Recipe("recipe_one", "Task 1.")])
+
+
+def test_a_summary_is_one_line_by_every_reading() -> None:
+    for summary in ("two\nlines", "a\rreturn", "a\u2028separator", "", "  "):
+        with pytest.raises(RegistryError, match="the summary is not one non-empty line"):
+            tool("dft:review", summary)
 
 
 def test_step_two_shows_the_chosen_tools_interfaces() -> None:
     search = tool("databases:search")
     assert interface(search) == {
         "name": "databases_search",
+        "id": "databases:search",
         "summary": "Look a formula up.",
         "input": search.input_schema,
         "returns": search.return_schema,
@@ -223,7 +259,8 @@ def test_a_profile_holds_what_its_form_offers() -> None:
     assert [t.id for t in chat.tools] == ["builder:supercell"]
     assert [t.id for t in ada.tools] == ["builder:supercell", "slurm:submit"]
     assert chat.limits(builder.tools[0]) == {"max_atoms": 500} and ada.limits(builder.tools[0]) == {}
-    assert chat.asks_first == frozenset() and ada.asks_first == {"slurm:submit"}
+    assert chat.asks_first == frozenset() and ada.asks_first == {"slurm_submit"}
+    assert ada.asks_first <= {t.name for t in langchain_tools(ada.registry, MemoryStore(), form=Form.ADA)}
     assert ada.catalogue == "builder_supercell: Look a formula up.\nslurm_submit: Look a formula up."
     assert chat.tool_calls_per_turn == load_budgets().light_agent.tool_calls_per_turn == 6
     assert Profile(Form.AGENT, everything).tool_calls_per_turn is None

@@ -16,24 +16,33 @@ catalogue, its upper bound.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Final
 
 from goldilocks_workbench.registry.registry import Registry
 from goldilocks_workbench.registry.spec import ToolSpec
 
+RECIPE_NAME: Final = re.compile(r"recipe_[a-z0-9_]+")
+"""A recipe's name in the catalogue: marked as a recipe, as S1b's ``recipe.`` names were, in the characters a tool's
+model name uses."""
+
 
 @dataclass(frozen=True, slots=True)
 class Recipe:
-    """A catalogue line for a recipe: a plan with open slots (D9, D27), named by its ID."""
+    """A catalogue line for a recipe: a plan with open slots (D9, D27)."""
 
     name: str
     summary: str
 
     def __post_init__(self) -> None:
-        if not self.name.strip() or not self.summary.strip() or "\n" in self.name + self.summary:
-            raise ValueError("a recipe has a name and a one-line summary")
+        if not RECIPE_NAME.fullmatch(self.name):
+            raise ValueError(
+                f"a recipe's name is 'recipe_' and lower-case letters, digits and underscores: {self.name!r}"
+            )
+        if not self.summary.strip() or self.summary.splitlines() != [self.summary]:
+            raise ValueError("a recipe's summary is one non-empty line")
 
 
 def catalogue_line(tool: ToolSpec) -> str:
@@ -44,13 +53,23 @@ def catalogue_line(tool: ToolSpec) -> str:
 def catalogue(registry: Registry, recipes: Sequence[Recipe] = (), *, available_only: bool = False) -> str:
     """Step 1's catalogue: one line per recipe, then one per tool, in the registry's order."""
     tools = [tool for tool in registry.tools if not available_only or _available(tool)]
+    clashes = sorted({recipe.name for recipe in recipes} & {tool.model_name for tool in registry.tools})
+    if clashes:
+        raise ValueError(f"a recipe and a tool share a name: {', '.join(clashes)}")
     lines = [f"{recipe.name}: {recipe.summary}" for recipe in recipes] + [catalogue_line(tool) for tool in tools]
     return "\n".join(lines)
 
 
 def interface(tool: ToolSpec) -> dict[str, Any]:
-    """Step 2's view of one tool: its name, summary, input schema and return schema (D27)."""
-    return {"name": tool.model_name, "summary": tool.summary, "input": tool.input_schema, "returns": tool.return_schema}
+    """Step 2's view of one tool: the name the model calls it by, its registry ID, summary, input schema and return
+    schema (D27)."""
+    return {
+        "name": tool.model_name,
+        "id": tool.id,
+        "summary": tool.summary,
+        "input": tool.input_schema,
+        "returns": tool.return_schema,
+    }
 
 
 def interfaces_text(tools: Iterable[ToolSpec]) -> str:

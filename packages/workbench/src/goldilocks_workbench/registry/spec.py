@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -103,6 +104,28 @@ class Example(BaseModel):
         default=(), description="The user's answers to the tool's pauses (interrupt()), in order."
     )
     form: Form | None = Field(default=None, description="The form whose limits the call runs under; None: none.")
+
+
+def is_json(value: object) -> bool:
+    """Whether the value is plain JSON: text-keyed objects, lists, text, finite numbers, booleans and null."""
+    if value is None or isinstance(value, str | bool | int):
+        return True
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, list | tuple):
+        return all(is_json(item) for item in value)
+    if isinstance(value, Mapping):
+        return all(isinstance(key, str) and is_json(item) for key, item in value.items())
+    return False
+
+
+def frozen_json(value: Any) -> Any:
+    """A JSON value that cannot be changed: objects as read-only mappings, lists as tuples, all the way down."""
+    if isinstance(value, Mapping):
+        return MappingProxyType({key: frozen_json(item) for key, item in value.items()})
+    if isinstance(value, list | tuple):
+        return tuple(frozen_json(item) for item in value)
+    return value
 
 
 @dataclass(frozen=True, slots=True)
@@ -287,7 +310,7 @@ def _problems(spec: ToolSpec) -> list[str]:
         problems.append(f"the model name {spec.model_name!r} is longer than {MODEL_NAME_LIMIT} characters")
     if not VERSION.fullmatch(spec.version):
         problems.append(f"the version {spec.version!r} is not MAJOR.MINOR.PATCH")
-    if not spec.summary.strip() or "\n" in spec.summary:
+    if not spec.summary.strip() or spec.summary.splitlines() != [spec.summary]:
         problems.append("the summary is not one non-empty line")
     ceiling = load_budgets().tool_results.output_cap
     if spec.output_cap_tokens is not None and not MINIMUM_CAP <= spec.output_cap_tokens <= ceiling:

@@ -49,9 +49,10 @@ class Profile:
 
     @cached_property
     def asks_first(self) -> frozenset[str]:
-        """The IDs of the tools whose side-effect class asks the user before each call that no approved plan covers
-        (D10, D25; ada D5.6)."""
-        return frozenset(tool.id for tool in self.tools if needs_confirmation(tool.side_effect))
+        """The tools whose side-effect class asks the user before each call that no approved plan covers (D10, D25;
+        ada D5.6), by the names the model calls them, which is how a tool node and LangChain's human-in-the-loop
+        middleware name them."""
+        return frozenset(tool.model_name for tool in self.tools if needs_confirmation(tool.side_effect))
 
     @property
     def tool_calls_per_turn(self) -> int | None:
