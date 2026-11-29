@@ -15,8 +15,9 @@ Supersedes: changes/2026-11-25-workbench/spec.md
 
 That spec stands, with the ada spec's changes, except where owner's decisions below overturn parts of it: decision 13
 overturns part of D17.6 (jobs may be stopped by the monitors a code's AiiDA plugin provides), decision 23 overturns
-D18.5's placement and D22's placement clause (goldilocks-dft's records live in goldilocks-dft), and decision 26
-overturns D18.2 (goldilocks-dft has no GUI of its own).
+D18.5's placement and D22's placement clause (goldilocks-dft's records live in goldilocks-dft), decision 26 overturns
+D18.2 (goldilocks-dft has no GUI of its own), and decision 28 overturns, in part, D37's MLIP clause (goldilocks-dft's
+mMACE ranking of magnetic orderings, given as advice).
 
 ## Context
 
@@ -534,6 +535,42 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
         warning (dft D15).
       - AGENTS.md's rules 2 and 6, REVIEW.md's item 5 and the README name goldilocks-dft as the source of physics
         values and DFT settings; until the pin moves that source is goldilocks-core 0.3.3, and they now say so.
+28. goldilocks-dft's advice ranking overturns, in part, owner's decision 5 and D37's MLIP clause (2026-11-29). **This
+    overturns, in part and only for a ranking given as advice, owner's decision 5 ("runs nothing" and "every execution
+    lives in this repository") and D37 (amended)'s MLIP clause ("MLIP calculations belong to the Workbench: their
+    settings ... do not go through goldilocks-dft")** (see Supersedes, above). goldilocks-dft keeps ranking magnetic
+    orderings by relaxing their moments on mMACE, with its own relaxation settings, as advice on which orderings to
+    compute first: not a calculation in a plan, and in neither AiiDA's record nor a result (dft D10,
+    junwen94/goldilocks-dft#2, a draft, read at `b694e3b`). The owner chose to keep the ranking in goldilocks-dft,
+    against Claude's recommendation to move it to this repository, and, after reviewers showed that it also
+    overturns D37's MLIP clause, chose to record it as a partial overturn of both, as Claude recommended. No reason
+    of the owner's recorded. Both decisions still hold for everything else, on the owner's calls (no reasons
+    recorded). This replaces decision 27's reading of owner's decision 5 "in a narrower sense".
+    - Premises (AGENTS.md):
+      - D43 still holds, on the owner's reason ("If all our calculations go through AiiDA, AiiDA's own database
+        stores this") and on Claude's reasons, chosen by the owner, for every calculation this repository runs: the
+        advice ranking runs in goldilocks-dft and enters neither AiiDA's record nor a result. A plan step that ranks
+        orderings (D7's step 4) runs through aiida-mlip; that is Claude's reading in dft D10, not yet checked, and
+        M11's proof checks it (decision 27).
+      - D41 still holds, on Claude's reasons, chosen by the owner, and on the owner's "at this stage we only plan to
+        use MACE" (no reason recorded): every MLIP calculation this repository runs uses MACE through janus-core and
+        aiida-mlip; the advice ranking's mMACE runs in goldilocks-dft.
+      - D37's rule for DFT inputs, and its MLIP clause for every MLIP calculation this repository runs, still hold,
+        on the owner's calls (no reason recorded).
+      - D36, hook 2 and D52 still hold: the ranking's energies never enter a result, the D36 record, hook 2 or D52's
+        ranking, and the magnetic-orderings card labels them as advice (decision 27).
+      - D20 and D21 still hold, on the owner's call (D20: "a container as well, and an app as well") and on Claude's
+        reasons, chosen by the owner (D21: the app stays small; the backend updates without a new app download). A
+        ranking needs several GB: an mMACE worker peaked at 4.3 GB for 128 atoms and 6.3 GB for 200 on Linux, and
+        goldilocks-core refuses structures above 200 atoms by default (dft D10's facts). That bears on where
+        goldilocks-dft runs (dft D19), on Macs with little memory, and on the shared chat instance, where one
+        ranking queue serves every user (dft D10's known cost). Whether chat and Ada request the ranking at all is
+        for M18 and the ada plan (Claude's reading).
+29. junwen94/goldilocks-workbench#24's items are in goldilocks-dft 0.1.0 (2026-11-29). S3's per-step wall time (each
+    pw.x step's `max_seconds` fits the wall time of its own AiiDA job) and S6a's QE `report` (left at its default or
+    set above 0, so that D52 can read per-site moments) are in goldilocks-dft 0.1.0 (dft D9, read at `b694e3b`). The
+    owner chose that in goldilocks-dft's spec after its review, as Claude recommended there. No reason of the owner's
+    recorded. This list adds no rows for them, and decision 23's and decision 27's lines on #24 are answered.
 
 **Not in the first version**
 - Adaptive selection and streaming funnels (D8).
@@ -641,7 +678,7 @@ docs/developer/                        adding a tool or recipe, with a developer
 | goldilocks-chat | chat server, chat profile, retention | goldilocks-workbench | all of the above, any shell |
 | goldilocks-ada | Ada server, Ada profile, the `slurm` module (ada D5) | goldilocks-workbench | goldilocks_chat, goldilocks_agent, deepagents, aiida and its plugins, MLIP packages; no shell (ada D8, ada D10) |
 | goldilocks-agent | Deep Agents, planner, executor, watcher, AiiDA and MLIP modules, Post Analysis as calcfunctions over the shared functions (ada D11), skills, sandbox | goldilocks-workbench, deepagents, aiida-core 2.9 (pinned in PR 2, before S2; see below), aiida-quantumespresso, aiida-pseudo, aiida-mlip from its main branch at `0a7becb` (see below); later aiida-vasp, aiida-cp2k, aiida-castep, aiida-phonopy | goldilocks_chat, goldilocks_ada; goldilocks_core/goldilocks_dft (HTTP only) |
-| goldilocks-dft | not in this repository; own environment and process; returns plain data, including plugin-shaped tables; imports no AiiDA (owner's decision 5); its mMACE ranking is advice (owner's decision 27) | — | — |
+| goldilocks-dft | not in this repository; own environment and process; returns plain data, including plugin-shaped tables; imports no AiiDA (owner's decision 5); its mMACE ranking is advice (owner's decision 28) | — | — |
 
 **aiida-core and aiida-mlip versions (PR 2, 2026-11-26; aiida-mlip changed on 2026-11-29)**
 
@@ -1217,7 +1254,7 @@ Source `stfc/goldilocks-agent` @ `ea757c7`. Each carried file starts with a line
 ## goldilocks-dft dependencies (input to goldilocks-dft's records)
 
 goldilocks-dft returns plain data and runs nothing that enters a plan or AiiDA's record (owner's decision 5; its mMACE
-ranking of magnetic orderings is advice, owner's decision 27). In the order the Workbench needs it:
+ranking of magnetic orderings is advice, owner's decision 28). In the order the Workbench needs it:
 
 | # | Need | Decision | Waits | If late |
 |---|---|---|---|---|

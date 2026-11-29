@@ -5,8 +5,9 @@ goldilocks-agent and goldilocks-Ada (spec D1). The change being built is `change
 (intent, spec with decisions D1 to D53, plan). That spec stands except where `changes/2026-11-26-ada/spec.md`,
 which builds goldilocks-Ada now, overturns parts of it; the ada spec's header lists them. The workbench plan also
 overturns part of D17.6 (owner's decision 13: jobs may be stopped by the monitors a code's AiiDA plugin provides),
-D18.5's placement and D22's placement clause (owner's decision 23: goldilocks-dft's records live in goldilocks-dft)
-and D18.2 (owner's decision 26: goldilocks-dft has no GUI of its own); its header says so. In this repository a
+D18.5's placement and D22's placement clause (owner's decision 23: goldilocks-dft's records live in goldilocks-dft),
+D18.2 (owner's decision 26: goldilocks-dft has no GUI of its own) and, in part, D37's MLIP clause (owner's decision
+28: goldilocks-dft's mMACE ranking, given as advice); its header says so. In this repository a
 bare "D*n*" is a decision of the workbench spec, and "ada D*n*" a decision of the ada spec. The shared process's
 decisions are written "v4-process D*n*" (ddmms/goldilocks,
 `changes/2026-11-24-v4-process/spec.md`). goldilocks-Ada's order of work is in `changes/2026-11-26-ada/plan.md`, and
