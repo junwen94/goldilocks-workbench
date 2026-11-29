@@ -6,7 +6,7 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal
 
 import pytest
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
 
 from goldilocks_workbench.contracts import DIMENSIONLESS, Unit
 from goldilocks_workbench.contracts.hints import NameHints, ValueHints
@@ -134,6 +134,8 @@ class Mixed(BaseModel):
     label: str = ""
     maybe: Annotated[float, Unit("eV")] | None = None
     either: Annotated[int, Unit(DIMENSIONLESS)] | str = 0
+    series: list[Annotated[float, Unit("eV")]] | str = ""
+    anything: JsonValue = None
 
 
 @pytest.mark.parametrize(
@@ -184,6 +186,9 @@ def test_units_words_formats_unions_and_nulls_are_not_converted(
         ({"energy": "1e400"}, ("energy", "expected a finite number in eV, got one that is not")),
         ({"energy": float("nan")}, ("energy", "expected a finite number, got one that is not")),
         ({"energy": int("9" * 400)}, ("energy", "expected a finite number in eV, got one too large")),
+        ({"either": float("inf")}, ("either", "expected a finite number, got one that is not")),
+        ({"series": [1.0, float("nan")]}, ("series[1]", "expected a finite number, got one that is not")),
+        ({"anything": {"a": [float("-inf")]}}, ("anything.a[0]", "expected a finite number, got one that is not")),
     ],
 )
 def test_a_number_that_is_not_finite_is_refused_by_name_with_the_other_problems(
@@ -248,6 +253,76 @@ def test_a_union_is_named_by_the_argument_path_never_by_pydantic_s_branch_tags()
     ]
 
 
+# Labelled unions (owner's decision 18): the label names the branch, which is then checked and converted as any object
+
+
+class Supercell(BaseModel):
+    model_config = FORBID
+    op: Annotated[Literal["supercell"], ValueHints({"repeat": "supercell"})]
+    repeat: Annotated[list[int], Unit(DIMENSIONLESS), Field(min_length=3, max_length=3)]
+    kind: Annotated[Kind, COLD_HINT] = Kind.GAUSSIAN
+    label: Annotated[str, NameHints("title")] = ""
+
+
+class Strain(BaseModel):
+    model_config = FORBID
+    op: Literal["strain"]
+    percent: Annotated[float, Unit("%")]
+
+
+Operation = Annotated[Supercell | Strain, Field(discriminator="op")]
+STRAIN = {"op": "strain", "percent": 1.0}
+
+
+class Build(BaseModel):
+    model_config = FORBID
+    operation: Operation
+    steps: list[Operation] = []
+    then: Operation | None = None
+
+
+def test_names_and_hints_inside_a_labelled_branch_get_did_you_mean() -> None:
+    assert problems(Build, {"operation": {"op": "supercell", "Repeat": [2, 2, 2]}}) == [
+        ("operation.Repeat", "unknown argument; did you mean repeat?"),
+        ("operation.repeat", "required argument missing"),
+    ]
+    assert problems(Build, {"operation": {"op": "supercell", "repeat": [2, 2, 2], "title": "x", "kind": "cold"}}) == [
+        ("operation.title", "unknown argument; did you mean label?"),
+        ("operation.kind", COLD),
+    ]
+    assert problems(Build, {"operation": STRAIN, "steps": [STRAIN, {"op": "supercell", "repat": [1, 1, 1]}]}) == [
+        ("steps[1].repat", "unknown argument; did you mean repeat?"),
+        ("steps[1].repeat", "required argument missing"),
+    ]
+
+
+def test_a_labelled_branch_is_converted_as_the_branch_its_label_names() -> None:
+    built = check_arguments(Build, {"operation": {"op": "strain", "percent": "1.5"}, "then": STRAIN | {"percent": 2}})
+    assert built.model_dump(mode="json")["operation"] == {"op": "strain", "percent": 1.5}
+    steps = check_arguments(Build, {"operation": STRAIN, "steps": [{"op": "supercell", "repeat": ["2", 2.0, 2]}]})
+    assert steps.model_dump(mode="json")["steps"][0]["repeat"] == [2, 2, 2]
+    assert problems(Build, {"operation": {"op": "strain", "percent": "1.5 %"}}) == [
+        ("operation.percent", "expected a number in %, got a string")
+    ]
+
+
+def test_a_wrong_or_missing_label_is_named_with_the_labels_allowed() -> None:
+    assert problems(Build, {"operation": {"op": "supercel", "repeat": ["2", 2, 2]}}) == [
+        ("operation.op", "'supercel' is not one of strain, supercell; did you mean supercell?")
+    ]
+    assert problems(Build, {"operation": {"op": "repeat"}}) == [
+        ("operation.op", "'repeat' is not one of strain, supercell; did you mean supercell?")
+    ]
+    assert problems(Build, {"operation": {"percent": 1.5}}) == [("operation.op", "required argument missing")]
+    assert problems(Build, {"operation": STRAIN, "then": {"op": "stain"}}) == [
+        ("then.op", "'stain' is not one of strain, supercell; did you mean strain?")
+    ]
+    assert problems(Build, {"operation": {"op": 3}}) == [
+        ("operation.op", "expected one of strain, supercell, got a number")
+    ]
+    assert problems(Build, {"operation": "strain"}) == [("operation", "expected an object, got a string")]
+
+
 class Site(BaseModel):
     model_config = FORBID
     species: Annotated[str, NameHints("element")]
@@ -274,9 +349,29 @@ def test_hints_reach_listed_values_dict_entries_and_optional_fields() -> None:
     assert problems(Structure, {"title": "x"}) == [("title", "unknown argument; did you mean label?")]
 
 
+def test_hints_match_a_name_or_a_value_in_any_case() -> None:
+    assert problems(SearchStructures, {"Query": "GaAs"})[0] == ("Query", "unknown argument; did you mean formula?")
+    assert problems(SetSmearing, {"kind": "Cold", "degauss_ry": 0.02}) == [("kind", COLD.replace("'cold'", "'Cold'"))]
+
+
 def test_a_name_differing_only_in_case_or_separators_is_suggested_never_used() -> None:
     assert problems(SetCutoff, {"ECUTWFC_RY": 60})[0] == ("ECUTWFC_RY", "unknown argument; did you mean ecutwfc_ry?")
     assert problems(SetCutoff, {"ecutwfcRy": 60})[0] == ("ecutwfcRy", "unknown argument; did you mean ecutwfc_ry?")
+
+
+class Aliased(BaseModel):
+    model_config = FORBID
+    ecut: Annotated[float, Unit("Ry"), NameHints("cutoff")] = Field(alias="ecutwfc_ry")
+
+
+def test_names_are_suggested_as_the_schema_shows_them_by_alias() -> None:
+    assert problems(Aliased, {"ECUTWFC_RY": 60}) == [
+        ("ECUTWFC_RY", "unknown argument; did you mean ecutwfc_ry?"),
+        ("ecutwfc_ry", "required argument missing"),
+    ]
+    assert problems(Aliased, {"cutoff": 60})[0] == ("cutoff", "unknown argument; did you mean ecutwfc_ry?")
+    assert problems(Aliased, {"ecut": 60})[0] == ("ecut", "unknown argument")
+    assert check_arguments(Aliased, {"ecutwfc_ry": "60"}).model_dump() == {"ecut": 60.0}
 
 
 def test_a_name_below_the_cutoff_gets_no_suggestion() -> None:
@@ -299,8 +394,11 @@ class Codes(BaseModel):
     counts: dict[Annotated[str, StringConstraints(pattern=r"^\p{Lu}\p{Ll}?$")], Annotated[int, Unit(DIMENSIONLESS)]]
 
 
-def test_a_key_pattern_python_cannot_read_does_not_break_the_check() -> None:
-    assert check_arguments(Codes, {"counts": {"Ga": 1}}).model_dump() == {"counts": {"Ga": 1}}
+def test_a_key_pattern_is_never_run_in_python_and_the_values_under_it_are_converted() -> None:
+    assert check_arguments(Codes, {"counts": {"Ga": "1"}}).model_dump() == {"counts": {"Ga": 1}}
+    assert problems(Codes, {"counts": {"ga": 1}}) == [
+        ("counts.ga", r"not a valid key: string should match pattern '^\p{Lu}\p{Ll}?$'")
+    ]
 
 
 class Tree(BaseModel):
@@ -308,9 +406,10 @@ class Tree(BaseModel):
     children: list["Tree"] = []
 
 
-def test_arguments_nested_too_deeply_are_refused_not_raised() -> None:
+@pytest.mark.parametrize("depth", [200, 3000], ids=["past pydantic's parser", "past Python's recursion"])
+def test_arguments_nested_too_deeply_are_refused_not_raised(depth: int) -> None:
     deep: dict[str, Any] = {}
-    for _ in range(3000):
+    for _ in range(depth):
         deep = {"children": [deep]}
     assert problems(Tree, deep) == [("", "the arguments are nested too deeply")]
 
@@ -361,4 +460,17 @@ def test_a_hint_that_can_never_fire_is_found() -> None:
         "label: the value hint names 'y', which is not an allowed value here",
         "formula: the name hint 'label' is another field",
     ]
-    assert hint_problems(Structure) == [] and hint_problems(SetSmearing) == []
+    assert hint_problems(Structure) == [] and hint_problems(SetSmearing) == [] and hint_problems(Build) == []
+
+
+def test_a_name_hint_that_another_field_or_hint_takes_in_any_case_is_found() -> None:
+    class Clash(BaseModel):
+        model_config = FORBID
+        formula: Annotated[str, NameHints("Query", "Label")] = ""
+        label: str = ""
+        search: Annotated[str, NameHints("QUERY")] = ""
+
+    assert hint_problems(Clash) == [
+        "formula: the name hint 'label' is another field",
+        "search: the name hint 'query' is already a hint of another field",
+    ]

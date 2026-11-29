@@ -231,6 +231,28 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
       - M3's "typed operation union" (Structure Builder) still holds, on Claude's resolution in this plan: the
         operations become a union discriminated by a label field. D15 names the operations, not their schema, so it is
         not touched.
+20. A labelled union is converted in the branch its label names (2026-11-29). Proposed by Claude on #30, from the
+    review's finding, chosen by the owner, who picked "Convert as usual (recommended)" (translated from Chinese by
+    Claude). In a tool's arguments, a labelled union (decision 18) gets the same JSON-type conversion as an object
+    outside a union, in the branch its label names: `{"op": "strain", "percent": "1.5"}` becomes 1.5. With no label,
+    or a label that names no branch, nothing is converted, and the refusal names the label. Decision 17's "a union of
+    two or more possible values ... still gets none" no longer covers a labelled union. Claude's reason, chosen by the
+    owner: the label picks the branch, so the reason against conversion under a union does not apply, and decision 18
+    labels every choice between objects, so M3's operations would otherwise get no conversion at all. No reason of the
+    owner's recorded.
+    - Premises (AGENTS.md):
+      - Decision 17 still holds for an optional field, on the owner's choice (no reason recorded); its last sentence
+        now covers only unions with no label.
+      - M1's "never under `anyOf`" still holds for unions of two or more values with no label, on its reason from the
+        code review of ToolUniverse, whose conversion took the first branch that changed a value ("366" became 366
+        where a string was allowed). A labelled union is written `oneOf` with a discriminator, and conversion starts
+        only once the label has named one branch (Claude's reading).
+      - D10 still holds, on the owner's reason and on the amendments Claude proposed, to which the owner did not
+        object: conversion stays between JSON types, never between units ("1.5 %" is still refused).
+      - Decision 18 still holds, on Claude's reason, chosen by the owner: a refusal can name the branch and the wrong
+        field. Inside a branch it now also gives "did you mean" and the hints (review of #30).
+      - M3's "typed operation union" still holds, on Claude's resolution in this plan: its operations are converted in
+        their branch.
 
 **Not in the first version**
 - Adaptive selection and streaming funnels (D8).
@@ -527,8 +549,8 @@ uncertainty, accuracy target; missing never zero); typed results and an error en
 `next_steps`, also for returned errors); the registry as data (IDs `source:name`, versions, hashes, typed I/O with
 units, side-effect class, output cap, origin, tags, availability, examples, return schema); one validate-before-
 execute dispatch path (`extra="forbid"` with "did you mean" hints; JSON-type conversion only, never under `anyOf`
-(an optional field converts as its one type, owner's decision 17),
-never between units; no second call after an error; null results refused); error middleware that re-raises
+(an optional field converts as its one type, owner's decision 17; a labelled union in the branch its label names,
+owner's decision 20), never between units; no second call after an error; null results refused); error middleware that re-raises
 LangGraph's interrupt; valid-JSON output caps with a pointer to the full result; catalogue and per-form profiles
 generated from the registry; `budgets.toml` with a Qwen-tokenizer check; the offline examples gate; a module
 scaffold command and developer skill; side-effect classes include submitting to a cluster, which Ada's `slurm`

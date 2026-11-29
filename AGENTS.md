@@ -45,7 +45,7 @@ uv sync --locked --all-packages: ok
 ruff check: ok
 ruff format --check: ok
 mypy (strict): ok
-pytest: ok (598 passed)
+pytest: ok (608 passed)
 
 == import boundary (tools/checks/import_boundary.py)
 import-boundary: ok (25 files)
