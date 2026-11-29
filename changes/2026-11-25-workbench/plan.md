@@ -162,17 +162,18 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
       - S5 ran no phonons; M11 tests them on the version pinned then.
 15. M1's open points (2026-11-29). Proposed by Claude on #28, #29 and in the conversation, chosen by the owner: "I
     agree with your suggestions." (Translated from Chinese by Claude.) No reason recorded.
-    - Side-effect classes (M1a): writing the app's own state (`writes_local`: a draft, a file in the task's folder)
+    - Side-effect classes (#28): writing the app's own state (`writes_local`: a draft, a file in the task's folder)
       needs no approval. A DFT job on the user's own machine (D47) declares `submits_to_cluster` and goes through
       D25's plan approval like an HPC job; owner's decision 7 frees only local MLIP jobs.
-    - Results (M1b): every result number whose unit is not `1` is a Value with an evidence kind (hook 7); plain
+    - Results (#29): every result number whose unit is not `1` is a Value with an evidence kind (hook 7); plain
       numbers are left to counts, indices and ratios.
-    - D27 (M1d): the catalogue is built as D27 decides. Whether to revisit D27 on S1b's finding that its revisit
-      condition is met if read literally (`spikes/S1b-qwen-routing.md`) is decided in M6's PR, where the review of #11
-      placed it.
-    - Token counts (M1c, M1d): `budgets.py` counts with Qwen's tokenizer, fetched at test time with a checksum and kept
-      out of the repository (AGENTS.md, rule 1). At run time the output cap is counted with a conservative character
-      estimate, which the check compares with the tokenizer, so chat and Ada take no new run-time dependency.
+    - D27 (M1's catalogue): the catalogue is built as D27 decides. Whether to revisit D27 on S1b's finding that its
+      revisit condition is met if read literally (`spikes/S1b-qwen-routing.md`) is decided in M6's PR, where the review
+      of #11 placed it.
+    - Token counts (M1's budget check and output caps): `budgets.py` counts with Qwen's tokenizer, fetched at test time
+      with a checksum and kept out of the repository (AGENTS.md, rule 1). At run time the output cap is counted with a
+      conservative character estimate, which the check compares with the tokenizer, so chat and Ada take no new
+      run-time dependency.
     - "No second call after an error" (M1): the dispatch path never calls a tool again by itself after an error and
       never retries a side-effecting tool. The model's one rewrite (D9.9) is a new call through the same path.
     - Premises (AGENTS.md):
