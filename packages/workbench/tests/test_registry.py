@@ -291,6 +291,32 @@ def test_an_operational_number_still_needs_a_unit() -> None:
     assert has(schema_problems_of(dict[str, float]), "result field x[] is a number with no unit")
 
 
+class Fox(BaseModel):
+    model_config = FORBID
+    tail: Annotated[float, Unit("cm")]
+
+
+@pytest.mark.parametrize(
+    ("field_type", "refused"),
+    [
+        (Cat | Fox, True),
+        (Cat | str, True),
+        (list[Cat | Fox], True),
+        (Annotated[Cat | Dog, Field(discriminator="kind")], False),
+        (Annotated[Cat | Dog, Field(discriminator="kind")] | None, False),
+        (Cat | None, False),
+        (Annotated[int, Unit(DIMENSIONLESS)] | str, False),
+    ],
+)
+def test_a_choice_between_objects_in_the_arguments_must_be_labelled(field_type: Any, refused: bool) -> None:
+    found = has(schema_problems_of(field_type, role="input"), "is a choice between objects with no label")
+    assert found is refused
+
+
+def test_a_choice_between_objects_in_a_result_needs_no_label() -> None:
+    assert not has(schema_problems_of(Cat | Fox), "no label")
+
+
 def test_a_value_argument_needs_a_unit_too() -> None:
     assert has(schema_problems_of(Value, role="input"), "input field x is a Value with no unit")
 
