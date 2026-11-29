@@ -4,7 +4,8 @@ Goldilocks Workbench: one repository for the three forms of the Goldilocks assis
 goldilocks-agent and goldilocks-Ada (spec D1). The change being built is `changes/2026-11-25-workbench/`
 (intent, spec with decisions D1 to D53, plan). That spec stands except where `changes/2026-11-26-ada/spec.md`,
 which builds goldilocks-Ada now, overturns parts of it; the ada spec's header lists them. The workbench plan also
-overturns part of D17.6: jobs may be stopped by the monitors a code's AiiDA plugin provides (owner's decision 13);
+overturns part of D17.6 (owner's decision 13: jobs may be stopped by the monitors a code's AiiDA plugin provides) and
+D18.5's placement and D22's placement clause (owner's decision 23: goldilocks-dft's records live in goldilocks-dft);
 its header says so. In this repository a
 bare "D*n*" is a decision of the workbench spec, and "ada D*n*" a decision of the ada spec. The shared process's
 decisions are written "v4-process D*n*" (ddmms/goldilocks,
@@ -155,8 +156,8 @@ otherwise. The latest status counts, so a review posted earlier (a reply to a th
 5. **Shipped configurations** never set LangSmith variables (D48).
 6. **Inputs.** Neither the Workbench nor the model writes native input files. Every DFT input setting comes
    through goldilocks-dft (D37); MLIP settings come from the Workbench's typed MLIP tools.
-7. **goldilocks-dft** (goldilocks-core until its rename) is reached over HTTP only; this repository never
-   imports it.
+7. **goldilocks-dft**, and goldilocks-core, its frozen predecessor, are reached over HTTP only; this repository
+   imports neither.
 8. **Nothing private**: no details of the unpublished study behind D7, no reference data, no deployment details
    of the shared instance. They live in ddmms/goldilocks.
 9. **Counts in prose.** When a change adds or removes something that prose counts (experiments, cases, tests,
