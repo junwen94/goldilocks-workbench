@@ -45,10 +45,13 @@ uv sync --locked --all-packages: ok
 ruff check: ok
 ruff format --check: ok
 mypy (strict): ok
-pytest: ok (637 passed)
+pytest: ok (673 passed)
 
 == import boundary (tools/checks/import_boundary.py)
-import-boundary: ok (28 files)
+import-boundary: ok (30 files)
+
+== budgets (tools/checks/budgets.py)
+budgets: ok (estimate at or above the tokenizer on 484 texts; Qwen/Qwen3.8-27B@3756181)
 
 == light-form environments (tools/checks/light_env.py)
 uv sync --package goldilocks-chat: ok
@@ -66,7 +69,8 @@ vite build (three apps): ok
 check: all passed
 ```
 
-It needs uv and Node.js with npm (`README.md`, "Working here"). CI runs it on Linux and macOS.
+It needs uv and Node.js with npm (`README.md`, "Working here"), and network access once, to fetch the pinned tokenizer
+that `tools/checks/budgets.py` keeps in `~/.cache/goldilocks`. CI runs it on Linux and macOS.
 
 Before you report a task done or open a PR, run it and paste the output. If it fails, fix the cause, never the
 check.

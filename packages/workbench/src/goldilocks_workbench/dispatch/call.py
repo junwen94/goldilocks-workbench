@@ -130,7 +130,13 @@ def failure(kind: str, message: str) -> ErrorEnvelope:
 
 
 def envelope_content(envelope: ErrorEnvelope) -> str:
+    """The JSON the model gets for an error."""
     return json.dumps(envelope.to_message(), ensure_ascii=False, separators=(",", ":"))
+
+
+def result_content(data: Any) -> str:
+    """The JSON the model gets for a result: compact, non-ASCII as it is, refusing numbers that are not finite."""
+    return json.dumps({"result": data}, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
 class Dispatcher:
@@ -196,9 +202,7 @@ def _finish(tool: ToolSpec, answer: object) -> Outcome:
         # Dumped without pydantic's warnings, since the result is validated again on the next line.
         data = answer.model_dump(warnings=False) if isinstance(answer, BaseModel) else answer
         result = tool.return_model.model_validate(data)
-        content = json.dumps(
-            {"result": result.model_dump(mode="json")}, ensure_ascii=False, separators=(",", ":"), allow_nan=False
-        )
+        content = result_content(result.model_dump(mode="json"))
     except Exception as error:
         if isinstance(error, GraphBubbleUp) or is_invalid_resume(error):
             raise

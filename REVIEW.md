@@ -67,7 +67,7 @@ Paths that do not exist yet are listed so that the rule holds when they arrive (
    Ada runs on SCARF; ada D5), `**/config.py`, `deploy/**`, `desktop/**`,
    `.github/workflows/**`, dependency declarations (`pyproject.toml`, `uv.lock`, `package.json`,
    `package-lock.json`).
-4. **Process guardrails**: `AGENTS.md`, `REVIEW.md`, `NOTICE`, `tools/**`, `budgets.toml`, `changes/**`,
+4. **Process guardrails**: `AGENTS.md`, `REVIEW.md`, `NOTICE`, `tools/**`, `**/budgets.toml`, `changes/**`,
    `docs/developer/skills/**`.
 5. **User data**: `**/store/**`, `packages/chat/src/goldilocks_chat/retention.py`,
    `packages/agent/src/goldilocks_agent/memory.py`, code that writes or deletes task folders and research
