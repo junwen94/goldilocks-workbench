@@ -172,6 +172,9 @@ S9 to T08-04 (not in the first version), D17.6 and D22.
    - Left unpinned, uv picks aiida-phonopy 1.2.1, with phonopy 2.48.0 (1.3.0 was not tried on its own).
    - Without aiida-mlip, aiida-phonopy 1.8.0, aiida-vasp 5.1.0 and aiida-core 2.9.4 resolve together (phonopy 4.11.0,
      numpy 2.5.5).
+   - With aiida-mlip's main instead of 0.3.0 (`0a7becb`, not released; the owner expects a release soon), they also
+     resolve together, with janus-core 0.9.9, which accepts phonopy from 4.5 to below 5, and aiida-workgraph 0.9.0.
+     aiida-mlip's newest release, 0.5.0, requires aiida-core 2.7.
    - This is package metadata only: whether aiida-phonopy 1.2.1 imports and runs with aiida-core 2.9.4 was not tried.
 
 **For D53's VASP hand-over (M21).** The calcfunction that the plan's D53 row describes (units, cell frame, atom order,
@@ -289,7 +292,13 @@ Each accepted decision whose facts these checks touch, and whether it still hold
   say, but the newest aiida-phonopy does not install beside aiida-mlip 0.3.0 (S7, item 8).
 - **The plan's "aiida-core and aiida-mlip versions" (owner, 2026-11-26)** pins aiida-mlip 0.3.0, which now also holds
   aiida-phonopy at 1.2.1 or older (S7, item 8). The pin stands until the owner decides otherwise; M21 is the first
-  milestone that needs aiida-phonopy. ddmms/goldilocks-workbench#2 (move aiida-mlip up) would lift it.
+  milestone that needs aiida-phonopy. ddmms/goldilocks-workbench#2 (move aiida-mlip up) would lift it: with aiida-mlip's
+  current main, aiida-phonopy 1.8.0 resolves (S7, item 8). To be rerun with `desk_resolve.py` when aiida-mlip
+  releases.
+- **The plan's "Not in the first version" says MLIP phonons are out because "aiida-mlip lacks them" (D43).** aiida-mlip
+  0.3.0 does lack them, but its main has a phonon calculation through janus-core (`mlip.ph`,
+  `aiida_mlip/calculations/phonon.py` at `0a7becb`). When a release that supports aiida-core 2.9 comes, that reason no
+  longer holds, and whether MLIP phonons enter is the owner's to decide.
 - **Owner's decision 4** (VASP phonons through aiida-phonopy over aiida-vasp) holds, with the same version caveat.
 - **D17.6 holds.** Every monitor AiiDA and these plugins provide stops the job, so none can be used only to observe.
   Claude's reading: under D17.6 and the plan's "no monitors of our own", the first version uses no CalcJob monitors,
@@ -307,8 +316,9 @@ Each accepted decision whose facts these checks touch, and whether it still hold
   - "Neither the container nor the app may ship VASP, CASTEP or VASP's POTCAR files" holds: users import their own.
     But with aiida-vasp the user's POTCAR library ends up in the AiiDA repository inside the app or the container.
   - M21 ("POTCARs from the user's library") and goldilocks-dft dependencies 12 and 13 fit either way.
-  - Which way M21 goes (POTCARs imported into the local profile, as aiida-vasp intends, or another route) is the
-    owner's to decide before M21. This result changes neither record.
+  - Which way M21 goes was the owner's to decide. **Owner's answer (2026-11-29):** "The user gives their own local
+    POTCAR path; this setting should be added to settings." (Translated from Chinese by Claude.) The plan records it
+    as owner's decision 11.
 - **T08-04** stays out of the first version.
 
 Changes to `plan.md` in this PR: the result's file name in "Files that change"; the rows of "Spec items resolved here"

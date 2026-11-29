@@ -20,6 +20,8 @@ from pathlib import Path
 AGENT = ["aiida-core~=2.9.4", "aiida-quantumespresso~=5.1.0", "aiida-pseudo~=1.11.0", "aiida-mlip~=0.3.0"]
 WITHOUT_MLIP = [r for r in AGENT if not r.startswith("aiida-mlip")]
 EXCLUDE_NEWER = "2026-11-29T00:00:00Z"
+# aiida-mlip's main on 2026-11-29, not released; the next release is expected to be close to it.
+MLIP_MAIN = "aiida-mlip @ git+https://github.com/stfc/aiida-mlip@0a7becb95ff27f7944ba0b7b26f207589c8e3fde"
 
 CASES: list[tuple[str, list[str]]] = [
     ("aiida-phonopy, unpinned", [*AGENT, "aiida-phonopy"]),
@@ -29,6 +31,10 @@ CASES: list[tuple[str, list[str]]] = [
     (
         "aiida-phonopy 1.8.0 and aiida-vasp 5.1.0, without aiida-mlip",
         [*WITHOUT_MLIP, "aiida-phonopy==1.8.0", "aiida-vasp==5.1.0"],
+    ),
+    (
+        "aiida-phonopy 1.8.0 and aiida-vasp 5.1.0, with aiida-mlip's unreleased main",
+        [*WITHOUT_MLIP, MLIP_MAIN, "aiida-phonopy==1.8.0", "aiida-vasp==5.1.0"],
     ),
     ("aiida-vasp 5.1.0", [*AGENT, "aiida-vasp==5.1.0"]),
     ("aiida-cp2k 2.2.1", [*AGENT, "aiida-cp2k==2.2.1"]),
@@ -48,6 +54,7 @@ SHOWN = {
     "aiida-pythonjob",
     "aiida-workgraph",
     "janus-core",
+    "aiida-mlip",
     "numpy",
 }
 # The characters uv draws its explanation with.

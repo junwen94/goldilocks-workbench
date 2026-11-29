@@ -27,7 +27,7 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
 3. **goldilocks-Ada is built** after M4 and before M5 (ada D1): chat that reaches SCARF from each user's own Ada VM
    (ada D2, D9). Its order of work, spike, risks and proof are in `changes/2026-11-26-ada/plan.md` (Phase 2b).
 
-**Owner's decisions for this plan** (2026-11-25 to 2026-11-28; quotes translated from Chinese by Claude)
+**Owner's decisions for this plan** (2026-11-25 to 2026-11-29; quotes translated from Chinese by Claude)
 1. Order: goldilocks-agent first, goldilocks-chat after. Overturned in part by ada D1: goldilocks-Ada, with the light
    agent that chat will reuse, comes after M4 and before M5.
 2. D7's private reference data and scoring definition live in the private `ddmms/goldilocks`; evaluation runs build
@@ -88,6 +88,16 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
     explicit unconfirmed state, system notifications, and per-agent rows and SSH errors in its settings) take their
     design from stablyai/orca 1.4.272 (MIT), whose macOS arm64 build's interface strings Claude read on 2026-11-28.
     No code is taken (D23). For choosing the four points, no further reason recorded.
+11. VASP's POTCARs (2026-11-29): the user gives the path of their own POTCAR library on their machine, as a setting
+    (M21). Owner, answering S8's question of where the POTCARs live: "The user gives their own local POTCAR path; this
+    setting should be added to settings." No reason recorded. Claude's notes, from S8
+    (`spikes/S6a-S9-desk-checks.md`): aiida-vasp 5.1.0 writes each job's POTCAR from the POTCAR nodes in the local
+    AiiDA profile and cannot use the cluster's files, so M21 imports the library at that path into the profile as an
+    aiida-vasp POTCAR family; in the container the path is a mount. The POTCAR files then sit in the AiiDA repository
+    on the user's machine and are never exported. For VASP's POTCARs this answers the spec's Concerns line ("point the
+    agent at the codes and potentials installed on their HPC system (D22)") and replaces the code-review candidate
+    "POTCARs on the HPC side"; D22, and "neither the container nor the app may ship ... VASP's POTCAR files", hold on
+    their own reasons.
 
 **Not in the first version**
 - Adaptive selection and streaming funnels (D8).
@@ -556,11 +566,12 @@ ddmms/goldilocks. Proof: e2e parity first; the owner switches and rehearses the 
 ### Phase 7: the other codes, as goldilocks-dft delivers them (none blocks chat)
 - **M20 QE through goldilocks-dft's plugin-shaped tables**: the interim parse route, if it was used, is removed.
   Proof: the same round-trip and D37 tests, unchanged.
-- **M21 VASP through aiida-vasp**: S6b (VASP per-site moments); phonons by finite displacements through
-  aiida-phonopy over aiida-vasp with supercell and displacement settings from goldilocks-dft and NAC from
-  aiida-vasp's Born charges and dielectric tensor (S7 as a real test, compared with QE's LO-TO splitting as a
-  difference); S8's rule (no POTCAR content in exports); POTCARs from the user's library with substitutions shown on
-  the card; aiida-vasp's handlers (custodian a reference only); a non-collinear executable allowed.
+- **M21 VASP through aiida-vasp**: S6b (VASP per-site moments); phonons by finite displacements through aiida-phonopy
+  over aiida-vasp with supercell and displacement settings from goldilocks-dft and NAC from aiida-vasp's Born charges
+  and dielectric tensor (S7 as a real test, compared with QE's LO-TO splitting as a difference); S8's rule (no POTCAR
+  content in exports); POTCARs from the local library path the user sets (owner's decision 11), imported into the AiiDA
+  profile, with substitutions shown on the card; aiida-vasp's handlers (custodian a reference only); a non-collinear
+  executable allowed.
 - **M22 CP2K through aiida-cp2k**: inputs from goldilocks-dft's plugin-shaped tables, validated against
   `Process.spec()`; D52 per S6c, or "not checked"; **no phonon route** (owner's decision 4).
 - **M23 CASTEP through aiida-castep**: as M22; its phonon route is decided when CASTEP is built (owner's decision
@@ -800,10 +811,10 @@ and CACTUS are used only where another system supplies a code pointer (code-revi
   D17); QUASAR's write-ahead file (see row 14); job packing (T08-04, S9); custodian handlers (aiida-vasp's).
 - *DFT routes and checks.* Used: aiida-agents' `Process.spec()` validation for CP2K and CASTEP inputs and protocol
   introspection for QE and VASP; parser flags read from plugin outputs; DREAMS's convergence decision that refuses to
-  guess; matsim-agents' method signature and replay tier; validation before submission as the dry run; POTCARs on
-  the HPC side through goldilocks-dft; MDCrow's round trip with non-default values. No: keyword validation against
-  installed versions, parameter bases, INCAR patching and accuracy floors (all goldilocks-dft's; it holds the one
-  input writer); in-flight monitors (D17.6).
+  guess; matsim-agents' method signature and replay tier; validation before submission as the dry run; POTCARs from a
+  local library path the user sets (owner's decision 11; was "on the HPC side through goldilocks-dft"); MDCrow's round
+  trip with non-default values. No: keyword validation against installed versions, parameter bases, INCAR patching and
+  accuracy floors (all goldilocks-dft's; it holds the one input writer); in-flight monitors (D17.6).
 - *MLIP.* Used: matsim-agents' bootstrap gate; OpenClaw's admission rules; El Agente's hull with references relaxed
   by the same MLIP; MatBrain's sanity checks made to fail and its one-functional-family hull; model cards; device
   selection as a design. No: committee gates (T04-01); a resident service (D43).
