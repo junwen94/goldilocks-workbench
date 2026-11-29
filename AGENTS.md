@@ -4,7 +4,8 @@ Goldilocks Workbench: one repository for the three forms of the Goldilocks assis
 goldilocks-agent and goldilocks-Ada (spec D1). The change being built is `changes/2026-11-25-workbench/`
 (intent, spec with decisions D1 to D53, plan). That spec stands except where `changes/2026-11-26-ada/spec.md`,
 which builds goldilocks-Ada now, overturns parts of it; the ada spec's header lists them. The workbench plan also
-overturns part of D17.6: jobs may be stopped by the monitors a code's AiiDA plugin provides (owner's decision 13);
+overturns part of D17.6 (owner's decision 13: jobs may be stopped by the monitors a code's AiiDA plugin provides) and
+D18.5's placement and D22's placement clause (owner's decision 23: goldilocks-dft's records live in goldilocks-dft);
 its header says so. In this repository a
 bare "D*n*" is a decision of the workbench spec, and "ada D*n*" a decision of the ada spec. The shared process's
 decisions are written "v4-process D*n*" (ddmms/goldilocks,
@@ -45,7 +46,7 @@ uv sync --locked --all-packages: ok
 ruff check: ok
 ruff format --check: ok
 mypy (strict): ok
-pytest: ok (683 passed)
+pytest: ok (688 passed)
 
 == import boundary (tools/checks/import_boundary.py)
 import-boundary: ok (30 files)
@@ -91,7 +92,9 @@ check.
 - **Issues are the inbox (v4-process D13).** `intent.md` is the record of what is wanted. Issues are opened on
   `junwen94/goldilocks-workbench`, where the work happens. Name it in `gh` commands (`-R`): without a default, a
   checkout with an `upstream` remote resolves to `ddmms/goldilocks-workbench`.
-- **Reasons.** Never supply a reason the owner did not give. Write "no reason recorded".
+- **Reasons.** Never supply a reason the owner did not give. Write "no reason recorded". A reason of Claude's
+  is attributed as such: "Claude's reason, chosen by the owner: …. No reason of the owner's recorded." Never
+  follow "no reason recorded" with a reason that names no one.
 - **Premises.** When a decision changes a fact, find the accepted decisions that rest on it, in their reason
   or in a premise their text states ("which run on shared network servers"). For each, the new record says
   whether it still holds, and on whose reason. Never carry such a decision over unchecked.
@@ -112,6 +115,11 @@ Why: <why>
 
 Written by an agent on behalf of the owner.
 ```
+
+Keep the description true to the diff. When a later commit, a merge included, adds to the PR, update the
+description: What lists everything the diff changes, every decision a change record gains included; its counts
+match the check; and nothing out of date stays (a merged PR it was stacked on, one commit named as the whole
+change).
 
 High-risk categories (v4-process D17): 1 physics, 2 external contracts, 3 security and deployment, 4 the
 process's own guardrails, 5 user data. `REVIEW.md` lists this repository's paths. Paste the check's output in
@@ -159,8 +167,8 @@ otherwise. The latest status counts, so a review posted earlier (a reply to a th
 5. **Shipped configurations** never set LangSmith variables (D48).
 6. **Inputs.** Neither the Workbench nor the model writes native input files. Every DFT input setting comes
    through goldilocks-dft (D37); MLIP settings come from the Workbench's typed MLIP tools.
-7. **goldilocks-dft** (goldilocks-core until its rename) is reached over HTTP only; this repository never
-   imports it.
+7. **goldilocks-dft**, and goldilocks-core, its frozen predecessor, are reached over HTTP only; this repository
+   imports neither.
 8. **Nothing private**: no details of the unpublished study behind D7, no reference data, no deployment details
    of the shared instance. They live in ddmms/goldilocks.
 9. **Counts in prose.** When a change adds or removes something that prose counts (experiments, cases, tests,

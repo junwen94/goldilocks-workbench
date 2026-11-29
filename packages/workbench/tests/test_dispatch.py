@@ -8,7 +8,7 @@ import math
 import threading
 import warnings
 from collections.abc import Callable
-from typing import Annotated, Any
+from typing import Annotated, Any, Self
 
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
@@ -18,10 +18,10 @@ from langgraph.errors import GraphInterrupt
 from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.types import Command, interrupt
-from pydantic import BaseModel, ConfigDict, ValidationError, field_serializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, computed_field, field_serializer, model_validator
 
 from goldilocks_workbench.contracts import DIMENSIONLESS, ErrorEnvelope, ToolFailure, Unit
-from goldilocks_workbench.dispatch import Dispatcher, Outcome, adispatch, dispatch
+from goldilocks_workbench.dispatch import Dispatcher, Outcome, adispatch, dispatch, unknown_tool
 from goldilocks_workbench.dispatch.langchain import RegistryTool, guards, langchain_tools, tool_node
 from goldilocks_workbench.registry import Availability, Example, Form, Registry, ToolContext, ToolModule, ToolSpec
 
@@ -33,6 +33,14 @@ SECRET = "https://api.example/?key=secret-123 did not answer"
 class Query(BaseModel):
     model_config = FORBID
     formula: str
+
+
+class PickyQuery(Query):
+    @model_validator(mode="after")
+    def _listed(self) -> Self:
+        # Raises KeyError for a formula it does not list, as a careless validator would.
+        {"Si": 1}[self.formula]
+        return self
 
 
 class Found(BaseModel):
@@ -68,6 +76,24 @@ class Leaky(BaseModel):
 
 class Wall(BaseModel):
     seconds: Annotated[float, Unit("s", operational=True)]
+
+
+class Aliased(BaseModel):
+    n_sites: Annotated[int, Unit(DIMENSIONLESS)] = Field(alias="nSites")
+
+
+class WrittenAs(BaseModel):
+    n_sites: Annotated[int, Unit(DIMENSIONLESS)] = Field(serialization_alias="nSites")
+
+
+class Labelled(BaseModel):
+    model_config = FORBID
+    count: Annotated[int, Unit(DIMENSIONLESS)]
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def label(self) -> str:
+        return f"{self.count} sites"
 
 
 def make(name: str, run: Callable[..., object], **changes: Any) -> ToolSpec:
@@ -152,11 +178,18 @@ TOOLS = {
     "crashes": make("crashes", crashes),
     "builds_bad": make("builds_bad", builds_bad),
     "picky": make("picky", lambda a, c: {"count": 1}, return_model=Picky),
+    "picky_input": make(
+        "picky_input",
+        count,
+        input_model=PickyQuery,
+        examples=(Example(args={"formula": "Si"}, shows="a listed formula, so the registry takes it"),),
+    ),
     "leaky": make("leaky", lambda a, c: Leaky(count=1), return_model=Leaky),
     "nan": make("nan", lambda a, c: Wall(seconds=math.nan), return_model=Wall),
     "subclass": make("subclass", lambda a, c: FoundMore(count=2)),
     "constructed": make("constructed", lambda a, c: Found.model_construct(count="many")),
     "later": make("later", counts_later),
+    "deferred": make("deferred", lambda a, c: counts_later(a, c)),
     "closed": make("closed", count, availability=lambda: Availability(False, "Needs a Materials Project key.")),
     "broken": make("broken", count, availability=leaky_availability),
     "bubbles": make("bubbles", raise_interrupt),
@@ -171,6 +204,7 @@ FAILURES = [
     ("crashes", "tool_error", False),
     ("builds_bad", "tool_error", False),
     ("picky", "invalid_result", False),
+    ("picky_input", "tool_error", False),
     ("leaky", "invalid_result", False),
     ("nan", "invalid_result", False),
     ("constructed", "invalid_result", False),
@@ -200,6 +234,12 @@ def test_a_good_call_runs_once_and_answers_with_its_result() -> None:
         assert outcome.result == Found(count=4) and outcome.message == {"result": {"count": 4}}
         assert outcome.content == '{"result":{"count":4}}'
     assert CALLS == ["count call_1", "count call_1"]
+
+
+def test_a_synchronous_callable_may_return_an_awaitable_on_both_paths() -> None:
+    for outcome in run_both(TOOLS["deferred"], {"formula": "GaAs"}):
+        assert outcome.result == Found(count=4)
+    assert CALLS == ["later call_1", "later call_1"]
 
 
 def test_refused_arguments_never_reach_the_tool() -> None:
@@ -250,6 +290,40 @@ def test_a_result_is_always_validated_against_the_declared_model() -> None:
     assert type(sub.result) is Found and sub.content == '{"result":{"count":2}}'
 
 
+def test_a_result_is_read_by_alias_and_name_and_written_as_its_schema_shows_it() -> None:
+    cases: list[tuple[type[BaseModel], object, str]] = [
+        (Aliased, Aliased(nSites=3), '{"result":{"nSites":3}}'),
+        (Aliased, {"n_sites": 3}, '{"result":{"nSites":3}}'),
+        (WrittenAs, WrittenAs(n_sites=3), '{"result":{"nSites":3}}'),
+        (Labelled, Labelled(count=3), '{"result":{"count":3,"label":"3 sites"}}'),
+    ]
+    for model, answer, content in cases:
+        spec = make(model.__name__.lower(), lambda a, c, answer=answer: answer, return_model=model)
+        outcome = dispatch(spec, {"formula": "GaAs"}, CONTEXT)
+        assert outcome.content == content
+        assert set(outcome.message["result"]) <= set(spec.return_schema["properties"])
+
+
+def test_an_input_model_that_raises_is_answered_with_its_type_only(caplog: pytest.LogCaptureFixture) -> None:
+    arguments = {"formula": "secret-123"}
+    tool = RegistryTool(TOOLS["picky_input"])
+    with caplog.at_level(logging.WARNING):
+        outcomes = run_both(TOOLS["picky_input"], arguments)
+        answers = [
+            tool.invoke(call("demo_picky_input", arguments)),
+            asyncio.run(tool.ainvoke(call("demo_picky_input", arguments))),
+        ]
+    for outcome in outcomes:
+        assert error_of(outcome).message == "Checking the arguments failed with KeyError."
+    for answer in answers:
+        assert isinstance(answer, ToolMessage) and answer.status == "error"
+        assert json.loads(str(answer.content))["error"]["kind"] == "tool_error"
+    assert (
+        "secret-123" not in caplog.text and "checking the arguments of demo:picky_input raised KeyError" in caplog.text
+    )
+    assert CALLS == []
+
+
 def test_no_exception_text_reaches_the_model_or_the_log(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.WARNING):
         outcomes = [
@@ -293,22 +367,28 @@ def test_an_async_tool_runs_on_its_own_loop_on_the_sync_path_unless_a_loop_is_ru
     assert not [w for w in caught if "never awaited" in str(w.message)]
 
 
-def test_on_the_async_path_synchronous_tools_run_in_worker_threads_side_by_side() -> None:
-    barrier = threading.Barrier(3, timeout=5)
+def test_on_the_async_path_synchronous_tools_and_availability_checks_run_in_worker_threads_side_by_side() -> None:
+    # On the event loop, the first to wait would block the others, and the barrier would break.
+    checked, ran = threading.Barrier(3, timeout=5), threading.Barrier(3, timeout=5)
     threads: list[str] = []
+
+    def checks() -> Availability:
+        threads.append(threading.current_thread().name)
+        checked.wait()
+        return Availability(True)
 
     def waits(args: Query, context: ToolContext) -> Found:
         threads.append(threading.current_thread().name)
-        barrier.wait()
+        ran.wait()
         return Found(count=1)
 
-    tool = make("waits", waits)
+    tool = make("waits", waits, availability=checks)
 
     async def three() -> list[Outcome]:
         return await asyncio.gather(*(adispatch(tool, {"formula": "x"}, CONTEXT) for _ in range(3)))
 
     assert all(o.result == Found(count=1) for o in asyncio.run(three()))
-    assert threading.main_thread().name not in threads
+    assert len(threads) == 6 and threading.main_thread().name not in threads
 
 
 def test_an_outcome_holds_exactly_one_of_result_and_error() -> None:
@@ -334,6 +414,13 @@ def test_the_dispatcher_finds_tools_by_model_name_never_by_an_alias() -> None:
         assert isinstance(dispatcher.find(alias), ErrorEnvelope)
     far = dispatcher.find("zzz")
     assert isinstance(far, ErrorEnvelope) and "did you mean" not in far.problems[0].problem
+
+
+def test_an_unknown_tool_is_pointed_only_to_a_name_as_close_as_an_argument_s_must_be() -> None:
+    known = ["dft_scf", "dft_summary", "demo_count"]
+    assert "did you mean demo_count?" in unknown_tool("DEMO_COUNT", known).problems[0].problem
+    for far in ("dft_bands", "dft_submit"):
+        assert "did you mean" not in unknown_tool(far, known).problems[0].problem
 
 
 # The LangChain tool
@@ -366,12 +453,12 @@ def test_without_a_tool_call_the_answer_is_the_content() -> None:
 
 
 def test_the_model_cannot_pass_langchain_s_own_names_as_arguments() -> None:
-    sneaky = {"formula": "GaAs", "tool_call_id": "x", "config": {}, "run_manager": "x", "callbacks": "y"}
+    sneaky = {"formula": "GaAs", "self": "x", "tool_call_id": "x", "config": {}, "run_manager": "x", "callbacks": "y"}
     tool = RegistryTool(TOOLS["count"])
     for answer in (tool.invoke(call("demo_count", sneaky)), asyncio.run(tool.ainvoke(call("demo_count", sneaky)))):
         assert isinstance(answer, ToolMessage) and answer.status == "error"
         problems = json.loads(str(answer.content))["error"]["problems"]
-        assert {p["field"] for p in problems} == {"tool_call_id", "config", "run_manager", "callbacks"}
+        assert {p["field"] for p in problems} == {"self", "tool_call_id", "config", "run_manager", "callbacks"}
     assert CALLS == []
 
 

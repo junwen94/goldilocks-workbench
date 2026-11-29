@@ -7,7 +7,8 @@ after a refusal (D9.9) is a new call (plan, owner's decision 15). A raised ``Too
 ``ErrorEnvelope`` give the same envelope (ToolUniverse's lacks the returned kind, ``src/tooluniverse/
 base_rest_tool.py:232-236`` @7bd560b). A result is always validated against the declared return model and turned
 into finite JSON in one guarded step, so a null, a mistyped result, an instance of another class or a subclass's
-extra fields never reach the model (plan, M1: "null results refused"; D10: every number carries its unit).
+extra fields never reach the model (plan, M1: "null results refused"; D10: every number carries its unit). A result
+is read by alias and by name, and written by alias with its computed fields, as the return schema shows it.
 
 Two kinds of exception pass through untouched, because LangGraph needs them to pause and resume a run: its
 ``GraphBubbleUp`` family, which ``interrupt()`` raises, and the error it raises when an answer to a typed pause does
@@ -24,7 +25,9 @@ goes with it. On the synchronous path an asynchronous tool runs on a loop of its
 thread, and is refused only where an event loop is already running on the calling thread.
 
 The text of an unexpected exception is never passed on, to the model or to the log, since it may hold a secret,
-such as a key in a URL (REVIEW.md, security pass): the envelope and the log name the exception's type only.
+such as a key in a URL (REVIEW.md, security pass): the envelope and the log name the exception's type only. That
+holds for an input model's validator too, which pydantic lets raise anything but ``ValueError`` and
+``AssertionError`` as it is.
 """
 
 from __future__ import annotations
@@ -42,7 +45,7 @@ from langgraph.errors import GraphBubbleUp, is_invalid_resume
 from pydantic import BaseModel
 
 from goldilocks_workbench.contracts.errors import ErrorEnvelope, Problem, ToolFailure
-from goldilocks_workbench.dispatch.arguments import ArgumentsRefused, check_arguments, refusal
+from goldilocks_workbench.dispatch.arguments import NAME_CUTOFF, ArgumentsRefused, check_arguments, refusal
 
 if TYPE_CHECKING:  # the registry imports dispatch.arguments, so these are for annotations only
     from goldilocks_workbench.registry.registry import Registry
@@ -113,9 +116,12 @@ async def adispatch(tool: ToolSpec, arguments: object, context: ToolContext) -> 
 
 
 def unknown_tool(model_name: str, known: Iterable[str]) -> ErrorEnvelope:
-    """The envelope for a call to a tool that is not offered here, with the closest name, never aliased (D10)."""
-    close = difflib.get_close_matches(model_name, list(known), n=1)
-    hint = f"; did you mean {close[0]}?" if close else ""
+    """The envelope for a call to a tool that is not offered here, never aliased (D10), with the closest name in any
+    case if it is as close as an argument's must be (``NAME_CUTOFF``): a looser match points to another calculation,
+    ``dft_bands`` to ``dft_scf``."""
+    names = {name.casefold(): name for name in known}
+    close = difflib.get_close_matches(model_name.casefold(), list(names), n=1, cutoff=NAME_CUTOFF)
+    hint = f"; did you mean {names[close[0]]}?" if close else ""
     return ErrorEnvelope(
         kind="unknown_tool",
         retriable=True,
@@ -182,11 +188,20 @@ def _checked(tool: ToolSpec, arguments: object) -> BaseModel | Outcome:
     except ArgumentsRefused as refused:
         envelope = refusal(tool.model_name, refused.problems)
         return Outcome(tool, envelope_content(envelope), error=envelope)
+    except Exception as error:
+        _pass_through(error)
+        LOG.warning("checking the arguments of %s raised %s", tool.id, type(error).__name__)
+        return _failed(tool, "tool_error", f"Checking the arguments failed with {type(error).__name__}.")
+
+
+def _pass_through(error: Exception) -> None:
+    """Raise LangGraph's interrupt and an invalid answer to a typed pause again; return for anything else."""
+    if isinstance(error, GraphBubbleUp) or is_invalid_resume(error):
+        raise error
 
 
 def _caught(tool: ToolSpec, error: Exception) -> Outcome:
-    if isinstance(error, GraphBubbleUp) or is_invalid_resume(error):
-        raise error
+    _pass_through(error)
     if isinstance(error, ToolFailure):
         return Outcome(tool, envelope_content(error.envelope), error=error.envelope)
     LOG.warning("tool %s raised %s", tool.id, type(error).__name__)
@@ -199,13 +214,15 @@ def _finish(tool: ToolSpec, answer: object) -> Outcome:
     if answer is None:
         return _failed(tool, "no_result", "The tool returned nothing.")
     try:
-        # Dumped without pydantic's warnings, since the result is validated again on the next line.
-        data = answer.model_dump(warnings=False) if isinstance(answer, BaseModel) else answer
-        result = tool.return_model.model_validate(data)
-        content = result_content(result.model_dump(mode="json"))
+        # Dumped without pydantic's warnings, since the result is validated again on the next line, and without
+        # computed fields, which validation would refuse as extra; they come back in the last dump.
+        data = (
+            answer.model_dump(warnings=False, exclude_computed_fields=True) if isinstance(answer, BaseModel) else answer
+        )
+        result = tool.return_model.model_validate(data, by_alias=True, by_name=True)
+        content = result_content(result.model_dump(mode="json", by_alias=True))
     except Exception as error:
-        if isinstance(error, GraphBubbleUp) or is_invalid_resume(error):
-            raise
+        _pass_through(error)
         LOG.warning("tool %s returned a result that does not fit its return model (%s)", tool.id, type(error).__name__)
         return _failed(tool, "invalid_result", "The tool returned a result that does not match its return schema.")
     return Outcome(tool, content, result=result)
