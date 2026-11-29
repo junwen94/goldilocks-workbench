@@ -1,0 +1,260 @@
+"""A tool's registry entry, as data (plan, M1; D10; hook 14).
+
+A tool is Python: a function with a Pydantic input model and a return model (D10). The catalogue shows the model a
+tool's name and summary (D27, step 1), and a chosen tool's interface shows its input and return schemas (D27, step
+2). The version, side-effect class, output cap, tags, availability and examples stay with the framework
+(ToolUniverse's descriptor split, ``src/tooluniverse/base_tool.py:85-90`` @7bd560b, design only). Availability
+says why a tool cannot run here, as ChemGraph's runtime requirements do (``src/chemgraph/registry/tools.py:47-112``
+@dcb129e, design only).
+
+An entry is checked when it is made, and every problem is reported at once:
+- the ID is ``source:name`` (hook 14), the source being the name of the tool's module;
+- the input model, and every object inside it, refuses unknown keys (``extra="forbid"``; plan, M1);
+- there is at least one example, and each example's arguments, sent as JSON as the model sends them, are valid
+  (D10; plan, M1);
+- every number and every ``Value`` in the input and return schemas has a declared unit (D10).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from functools import cached_property
+from typing import Any, Final
+
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
+
+from goldilocks_workbench.contracts.values import CARRIES_UNIT_KEY, UNIT_KEY
+from goldilocks_workbench.registry.side_effects import SideEffect
+
+TOOL_ID: Final = re.compile(r"[a-z][a-z0-9_]*:[a-z][a-z0-9_]*")
+VERSION: Final = re.compile(r"\d+\.\d+\.\d+")
+TAG: Final = re.compile(r"[a-z][a-z0-9-]*")
+MODEL_NAME_LIMIT: Final = 64
+"""The longest function name that model APIs accept."""
+
+
+class RegistryError(ValueError):
+    """A registry entry, module or lookup is not valid. Lists every problem found."""
+
+    def __init__(self, problems: Sequence[str]) -> None:
+        super().__init__("; ".join(problems))
+        self.problems: tuple[str, ...] = tuple(problems)
+
+
+class Form(StrEnum):
+    """The forms of the Workbench (D1)."""
+
+    CHAT = "chat"
+    AGENT = "agent"
+    ADA = "ada"
+
+
+@dataclass(frozen=True, slots=True)
+class Availability:
+    """Whether a tool can run here; if not, why, and what would make it available."""
+
+    available: bool
+    reason: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.available and not self.reason.strip():
+            raise ValueError("an unavailable tool says why")
+
+
+AVAILABLE: Final = Availability(available=True)
+
+
+def always_available() -> Availability:
+    return AVAILABLE
+
+
+class Example(BaseModel):
+    """A call the tool must handle; the check runs every example offline (D10)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    args: dict[str, JsonValue]
+    shows: str = Field(min_length=1, description="What the example shows.")
+
+
+@dataclass(frozen=True, slots=True)
+class ToolContext:
+    """What the dispatch path tells a tool about the call."""
+
+    tool_call_id: str
+
+
+ToolRun = Callable[[Any, ToolContext], object]
+"""Called with the validated input model and the context. Returns an instance of the return model or an
+``ErrorEnvelope``, or an awaitable of one."""
+
+
+@dataclass(frozen=True, eq=False)
+class ToolSpec:
+    """One tool's registry entry. Entries compare and hash by identity."""
+
+    id: str
+    version: str
+    summary: str
+    input_model: type[BaseModel]
+    return_model: type[BaseModel]
+    run: ToolRun
+    examples: tuple[Example, ...]
+    side_effect: SideEffect = SideEffect.UNDECLARED
+    output_cap_tokens: int | None = None
+    """At most the cap in budgets.toml (D10); None takes that cap."""
+    tags: tuple[str, ...] = ()
+    availability: Callable[[], Availability] = always_available
+
+    def __post_init__(self) -> None:
+        problems = _problems(self)
+        if problems:
+            raise RegistryError([f"{self.id}: {problem}" for problem in problems])
+
+    @property
+    def source(self) -> str:
+        return self.id.partition(":")[0]
+
+    @property
+    def name(self) -> str:
+        return self.id.partition(":")[2]
+
+    @property
+    def model_name(self) -> str:
+        """The name the model calls the tool by: model APIs allow no colon in a function name."""
+        return self.id.replace(":", "_")
+
+    @cached_property
+    def input_schema(self) -> dict[str, Any]:
+        return self.input_model.model_json_schema()
+
+    @cached_property
+    def return_schema(self) -> dict[str, Any]:
+        return self.return_model.model_json_schema(mode="serialization")
+
+    @cached_property
+    def content_hash(self) -> str:
+        """A digest of the entry's content (hook 14). Recorded; it never decides whether a paused run resumes
+        (D24)."""
+        content = {
+            "id": self.id,
+            "version": self.version,
+            "summary": self.summary,
+            "side_effect": self.side_effect.value,
+            "output_cap_tokens": self.output_cap_tokens,
+            "tags": list(self.tags),
+            "input": self.input_schema,
+            "return": self.return_schema,
+            "examples": [example.model_dump(mode="json") for example in self.examples],
+        }
+        canonical = json.dumps(content, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def schema_problems(schema: Mapping[str, Any], *, role: str, arguments: bool) -> list[str]:
+    """What a tool's JSON schema lacks: a unit on every number and every record that carries one, such as ``Value``
+    (D10), and, for arguments, the refusal of unknown keys on every object (plan, M1). A unit on a field covers its
+    items, entries and branches; a record that carries its own unit is not looked into."""
+    definitions: Mapping[str, Any] = schema.get("$defs", {})
+    problems: list[str] = []
+    visited: set[tuple[str, bool]] = set()
+
+    def walk(node: object, path: str, has_unit: bool) -> None:
+        if not isinstance(node, Mapping):
+            return
+        where = f"{role} field {path}" if path else f"the {role}"
+        has_unit = has_unit or UNIT_KEY in node
+        reference = node.get("$ref")
+        if isinstance(reference, str) and reference.startswith("#/$defs/"):
+            seen = (reference.removeprefix("#/$defs/"), has_unit)
+            if seen not in visited:
+                visited.add(seen)
+                walk(definitions.get(seen[0]), path, has_unit)
+            return
+        if node.get(CARRIES_UNIT_KEY):
+            if not has_unit:
+                problems.append(f"{where} is a {node.get('title', 'record')} with no unit")
+            return
+        if _is_number(node) and not has_unit:
+            problems.append(f"{where} is a number with no unit")
+        if arguments and "properties" in node and node.get("additionalProperties") is not False:
+            problems.append(f"{where} does not refuse unknown keys (extra='forbid')")
+        for name, child in node.get("properties", {}).items():
+            walk(child, f"{path}.{name}" if path else name, False)
+        for child in node.get("patternProperties", {}).values():
+            walk(child, f"{path}[]", has_unit)
+        for key in ("items", "additionalProperties"):
+            walk(node.get(key), f"{path}[]", has_unit)
+        for index, child in enumerate(node.get("prefixItems", ())):
+            walk(child, f"{path}[{index}]", has_unit)
+        for key in ("anyOf", "oneOf", "allOf"):
+            for child in node.get(key, ()):
+                walk(child, path, has_unit)
+
+    walk(schema, "", False)
+    return problems
+
+
+def _is_number(node: Mapping[str, Any]) -> bool:
+    types = node.get("type")
+    if types in ("number", "integer") or (isinstance(types, list) and {"number", "integer"} & set(types)):
+        return True
+    values = [*node.get("enum", ()), *([node["const"]] if "const" in node else [])]
+    return any(isinstance(value, int | float) and not isinstance(value, bool) for value in values)
+
+
+def _problems(spec: ToolSpec) -> list[str]:
+    problems: list[str] = []
+    if not TOOL_ID.fullmatch(spec.id):
+        problems.append("the ID is not 'source:name' in lower-case letters, digits and underscores")
+    elif len(spec.model_name) > MODEL_NAME_LIMIT:
+        problems.append(f"the model name {spec.model_name!r} is longer than {MODEL_NAME_LIMIT} characters")
+    if not VERSION.fullmatch(spec.version):
+        problems.append(f"the version {spec.version!r} is not MAJOR.MINOR.PATCH")
+    if not spec.summary.strip() or "\n" in spec.summary:
+        problems.append("the summary is not one non-empty line")
+    if spec.output_cap_tokens is not None and spec.output_cap_tokens <= 0:
+        problems.append("the output cap is not a positive number of tokens")
+    problems += [
+        f"the tag {tag!r} is not lower-case letters, digits and hyphens" for tag in spec.tags if not TAG.fullmatch(tag)
+    ]
+    if len(set(spec.tags)) != len(spec.tags):
+        problems.append("a tag is given twice")
+    schemas: dict[str, Mapping[str, Any]] = {}
+    for role, model, attribute in (
+        ("input", spec.input_model, "input_schema"),
+        ("result", spec.return_model, "return_schema"),
+    ):
+        if not (isinstance(model, type) and issubclass(model, BaseModel)):
+            problems.append(f"the {role} model is not a Pydantic model")
+            continue
+        try:
+            schemas[role] = getattr(spec, attribute)
+        except Exception as error:
+            problems.append(f"the {role} schema cannot be made: {type(error).__name__}: {error}")
+            continue
+        problems += schema_problems(schemas[role], role=role, arguments=role == "input")
+    if not spec.examples:
+        problems.append("the tool has no examples")
+    if "input" in schemas:
+        for number, example in enumerate(spec.examples, start=1):
+            problem = _example_problem(spec.input_model, example)
+            if problem:
+                problems.append(f"example {number} ({example.shows}) {problem}")
+    return problems
+
+
+def _example_problem(model: type[BaseModel], example: Example) -> str | None:
+    try:
+        model.model_validate_json(json.dumps(example.args))
+    except ValidationError as error:
+        details = "; ".join(f"{'.'.join(map(str, e['loc'])) or 'arguments'}: {e['msg']}" for e in error.errors())
+        return f"is not valid: {details}"
+    except Exception as error:
+        return f"raised {type(error).__name__}: {error}"
+    return None
