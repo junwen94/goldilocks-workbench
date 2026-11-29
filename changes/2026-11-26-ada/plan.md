@@ -298,7 +298,7 @@ tests, record their arguments and keep job states in a JSON file, so A4's tests 
 
 | # | Need | Decision | Waits | If late |
 |---|---|---|---|---|
-| A-1 | keep the bundle layout: ZIP from `/run`, `goldilocks.json` schema 3 with sha256 per file, `submit.sh`, the `job` record | ada D5.5 | A4 | pin goldilocks-core 0.3.3 |
+| A-1 | goldilocks-core 0.3.3's bundle layout, which Ada pins: ZIP from `/run`, `goldilocks.json` schema 3 with sha256 per file, `submit.sh`, the `job` record; goldilocks-dft's bundle is designed with its new API (workbench plan, owner's decision 27; dft D8, D11) | ada D5.5 | A4 | pin goldilocks-core 0.3.3 |
 | A-2 | the manifest names each step's executable and output files | ada D11 | A3, A4 | map step names to programs from `/capabilities`' task table; fetch by the fixed include list |
 | A-3 | a SCARF HPC profile kept current | ada D5.1 | A4 | Ada's site file; the stricter limit wins |
 
