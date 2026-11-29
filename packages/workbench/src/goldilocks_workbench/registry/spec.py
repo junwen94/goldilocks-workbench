@@ -11,8 +11,8 @@ An entry is checked when it is made, and every problem is reported at once:
 - the ID is ``source:name`` (hook 14), the source being the name of the tool's module;
 - the input model, and every object inside it, refuses unknown keys (``extra="forbid"``; plan, M1), and every
   choice between objects in it is labelled, a discriminated union (plan, owner's decision 18);
-- there is at least one example, and each example's arguments, sent as JSON as the model sends them, are valid
-  (D10; plan, M1);
+- there is at least one example, and each example's arguments pass the same check as a live call
+  (``dispatch.arguments``; D10; plan, M1); every hint in the input can be used by a refusal;
 - every number and every ``Value`` in the input and return schemas has a declared unit (D10), and in the result a
   number whose unit is not ``1`` is a ``Value``, which carries an evidence kind (hook 7; plan, owner's decision 15),
   unless its unit marks it as operational, such as a job's wall time (owner's decision 16). The result is checked
@@ -31,9 +31,10 @@ from enum import StrEnum
 from functools import cached_property
 from typing import Any, Final
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from goldilocks_workbench.contracts.values import CARRIES_UNIT_KEY, DIMENSIONLESS, OPERATIONAL_KEY, UNIT_KEY
+from goldilocks_workbench.dispatch.arguments import ArgumentsRefused, check_arguments, hint_problems
 from goldilocks_workbench.registry.side_effects import SideEffect
 
 TOOL_ID: Final = re.compile(r"[a-z][a-z0-9_]*:[a-z][a-z0-9_]*")
@@ -270,6 +271,8 @@ def _problems(spec: ToolSpec) -> list[str]:
             continue
         found = [p for schema in checked for p in schema_problems(schema, role=role, arguments=role == "input")]
         problems += list(dict.fromkeys(found))
+    if "input" in schemas:
+        problems += [f"input field {problem}" for problem in hint_problems(spec.input_model)]
     if not spec.examples:
         problems.append("the tool has no examples")
     if "input" in schemas:
@@ -282,10 +285,9 @@ def _problems(spec: ToolSpec) -> list[str]:
 
 def _example_problem(model: type[BaseModel], example: Example) -> str | None:
     try:
-        model.model_validate_json(json.dumps(example.args))
-    except ValidationError as error:
-        details = "; ".join(f"{'.'.join(map(str, e['loc'])) or 'arguments'}: {e['msg']}" for e in error.errors())
-        return f"is not valid: {details}"
+        check_arguments(model, example.args)
+    except ArgumentsRefused as refused:
+        return f"is not valid: {refused}"
     except Exception as error:
         return f"raised {type(error).__name__}: {error}"
     return None
