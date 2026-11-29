@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from goldilocks_workbench.contracts import DIMENSIONLESS, Unit
 from goldilocks_workbench.registry import Example, Form, RegistryError, SideEffect, ToolContext, ToolModule, ToolSpec
 from goldilocks_workbench.registry.registry import NEED_STAND_INS
+from goldilocks_workbench.registry.spec import PATH_FAILURES
 
 
 class Query(BaseModel):
@@ -42,7 +43,8 @@ def tool(*examples: Example, **changes: Any) -> ToolSpec:
 
 
 def test_an_example_that_expects_its_arguments_refused_must_be_refused() -> None:
-    tool(Example(args={"formula": 3}, shows="a number is refused", error="invalid_arguments"))
+    works = Example(args={"formula": "Si"}, shows="a formula")
+    tool(works, Example(args={"formula": 3}, shows="a number is refused", error="invalid_arguments"))
     with pytest.raises(RegistryError, match="is accepted, though it expects its arguments refused"):
         tool(Example(args={"formula": "Si"}, shows="wrongly expects a refusal", error="invalid_arguments"))
     with pytest.raises(RegistryError, match="is not valid"):
@@ -83,3 +85,16 @@ def test_a_module_whose_tools_have_effects_needs_stand_ins(side_effect: SideEffe
 @pytest.mark.parametrize("side_effect", [SideEffect.READ_ONLY, SideEffect.WRITES_LOCAL])
 def test_reading_and_writing_drafts_run_without_stand_ins(side_effect: SideEffect) -> None:
     ToolModule("demo", "Demo", "goldilocks-workbench", frozenset(Form), (tool(side_effect=side_effect),))
+
+
+@pytest.mark.parametrize("kind", sorted(PATH_FAILURES))
+def test_no_example_may_expect_the_path_s_own_failures(kind: str) -> None:
+    with pytest.raises(ValidationError, match="means the tool is broken or cannot run"):
+        Example(args={"formula": "Si"}, shows="a broken tool", error=kind)
+
+
+def test_at_least_one_example_shows_the_tool_working() -> None:
+    refused = Example(args={"formula": 3}, shows="a number is refused", error="invalid_arguments")
+    with pytest.raises(RegistryError, match="no example ends in a result"):
+        tool(refused)
+    tool(Example(args={"formula": "Si"}, shows="a formula"), refused)

@@ -1,6 +1,7 @@
 """Tests of tools/checks/registry_sync.py (plan, M1; D6, D10, D11): module lists in step with their packages, one
 registry across packages, no tool reaching the model layer, and a dispatch path that names no module."""
 
+import functools
 import importlib
 import importlib.util
 import sys
@@ -74,7 +75,6 @@ def fixture_package(tmp_path: Path) -> Iterator[Path]:
         sys.path.remove(str(tmp_path))
         for name in [name for name in sys.modules if name.startswith("goldilocks_fixture")]:
             del sys.modules[name]
-        SYNC.reaches.cache_clear()
 
 
 TEST_PREFIXES = {"goldilocks-workbench": __name__, "goldilocks-agent": __name__, "goldilocks-ada": __name__}
@@ -132,11 +132,17 @@ def test_a_tool_that_imports_the_model_layer_fails_through_any_chain_of_imports(
         "from langchain_core import language_models\n",
         "import importlib\nimportlib.import_module('openai')\n",
         "from goldilocks_workbench.models import chat\n",
+        "from importlib import import_module as load\nload('litellm')\n",
+        "import importlib as il\nil.import_module(name='anthropic')\n",
+        "from langchain.agents import create_agent\n",
+        "from langgraph.prebuilt import create_react_agent\n",
+        "import deepagents\n",
+        "from google import genai\n",
     ],
 )
 def test_every_way_of_importing_the_model_layer_is_seen(fixture_package: Path, source: str) -> None:
     write(fixture_package, "tools", source)
-    assert SYNC.reaches("goldilocks_fixture.tools", ("goldilocks_fixture",), SYNC.MODEL_LAYER)
+    assert SYNC.reaches(["goldilocks_fixture.tools"], ("goldilocks_fixture",), SYNC.MODEL_LAYER)[0]
 
 
 def test_langchain_core_s_tools_and_messages_are_not_the_model_layer(fixture_package: Path) -> None:
@@ -145,7 +151,7 @@ def test_langchain_core_s_tools_and_messages_are_not_the_model_layer(fixture_pac
         "tools",
         "from langchain_core.tools import BaseTool\nfrom langchain_core.messages import AIMessage\n",
     )
-    assert SYNC.reaches("goldilocks_fixture.tools", ("goldilocks_fixture",), SYNC.MODEL_LAYER) == ()
+    assert SYNC.reaches(["goldilocks_fixture.tools"], ("goldilocks_fixture",), SYNC.MODEL_LAYER) == ((), [])
 
 
 def test_the_dispatch_path_names_no_module(tmp_path: Path) -> None:
@@ -178,3 +184,51 @@ def test_main_reports_each_problem(monkeypatch: pytest.MonkeyPatch, capsys: pyte
     out = capsys.readouterr().out
     assert "module aiida names goldilocks-workbench, not goldilocks-agent" in out
     assert out.endswith("registry-sync: FAILED (2 problems)\n")
+
+
+def test_the_walk_starts_from_everything_the_run_object_touches(fixture_package: Path) -> None:
+    (fixture_package / "finder").mkdir()
+    write(fixture_package / "finder", "__init__", "")
+    write(fixture_package / "finder", "tools", "from goldilocks_fixture.shared import runner\n")
+    write(fixture_package / "finder", "llm", "def ask():\n    import litellm\n")
+    shared_source = (
+        "def runner(args, context):\n    return None\n\n"
+        "class Base:\n    def go(self):\n        import openai\n\n"
+        "class Runner:\n    def __call__(self, args, context):\n        return None\n"
+    )
+    write(fixture_package, "shared", shared_source)
+    tools = importlib.import_module("goldilocks_fixture.finder.tools")
+    shared = importlib.import_module("goldilocks_fixture.shared")
+    ask = importlib.import_module("goldilocks_fixture.finder.llm").ask
+    first = ("goldilocks_fixture",)
+    assert "goldilocks_fixture.finder.llm" not in SYNC.code_modules(tools.runner, first)  # a top-level module
+    starts = SYNC.code_modules(functools.partial(shared.runner, ask), first)
+    assert "goldilocks_fixture.finder.llm" in starts and "goldilocks_fixture.finder.tools" in starts
+    assert SYNC.reaches(starts, first, SYNC.MODEL_LAYER)[0][-1] == "litellm"
+    method = SYNC.code_modules(shared.Base().go, first)
+    assert SYNC.reaches(method, first, SYNC.MODEL_LAYER)[0][-1] == "openai"
+    assert SYNC.code_modules(shared.Runner(), first) == ("goldilocks_fixture.shared",)
+
+
+def test_a_first_party_name_that_resolves_to_no_file_is_reported(fixture_package: Path) -> None:
+    write(fixture_package, "tools", "from goldilocks_fixture.gone import helper\n")
+    chain, missing = SYNC.reaches(["goldilocks_fixture.tools"], ("goldilocks_fixture",), SYNC.MODEL_LAYER)
+    assert chain == () and missing == ["goldilocks_fixture.gone.helper"]
+
+
+def test_files_are_found_without_running_them(fixture_package: Path) -> None:
+    write(fixture_package, "__init__", "raise RuntimeError('imported')\n")
+    write(fixture_package, "tools", "import litellm\n")
+    assert SYNC.locate("goldilocks_fixture.tools") == fixture_package / "tools.py"
+    assert SYNC.reaches(["goldilocks_fixture.tools"], ("goldilocks_fixture",), SYNC.MODEL_LAYER)[0]
+    assert "goldilocks_fixture" not in sys.modules
+
+
+def test_a_dispatch_file_in_a_subfolder_is_read_with_its_own_name(tmp_path: Path) -> None:
+    folder = tmp_path / "packages" / "workbench" / "src" / "goldilocks_workbench" / "dispatch" / "inner"
+    folder.mkdir(parents=True)
+    (folder / "x.py").write_text("from ...modules import MODULES\n")
+    assert SYNC.dispatch_problems(tmp_path) == [
+        "packages/workbench/src/goldilocks_workbench/dispatch/inner/x.py imports goldilocks_workbench.modules, "
+        "a module list: the dispatch path names no module"
+    ]

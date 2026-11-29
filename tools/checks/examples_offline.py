@@ -7,9 +7,12 @@ Each example is called as a model would call it: an AI message with one tool cal
 synchronous and on the asynchronous path. A pause is answered with the example's ``answers``, in order. The call must
 end in a result, or in the error kind the example names (``Example.error``), such as a form's limit refusing it.
 
-Every module runs inside its own stand-ins (``ToolModule.offline``), with the network blocked and a scratch folder as
-the working directory and ``HOME``, so an example can neither reach a service nor write into the repository. A module
-whose tools submit, delete or run scripts cannot be registered without stand-ins (``registry.registry``).
+Every module runs inside its own stand-ins (``ToolModule.offline``). Each run gets a scratch folder of its own as the
+working directory, ``HOME``, the temporary folder and the XDG, AiiDA, Hugging Face and torch locations. In Python the
+network is blocked (name lookups, connections and datagrams to internet addresses) and so is starting a program, and
+the repository's files are compared before and after (``git status``). A C extension that opens its own sockets is
+not caught; the stand-ins keep a module's tools off real services. A module whose tools submit, delete or run scripts
+cannot be registered without stand-ins (``registry.registry``).
 
 Usage: python tools/checks/examples_offline.py [--module NAME]   (prints "examples-offline: ok (...)", or each problem
 and exits 1). With ``--module`` it runs one module's examples, the one-command check of a new module (hook 14).
@@ -17,17 +20,34 @@ and exits 1). With ``--module`` it runs one module's examples, the one-command c
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, nullcontext
+from pathlib import Path
 from typing import Any
 
 BLOCKED = "the network is blocked in the offline examples gate"
+NO_PROGRAMS = "starting a program is blocked in the offline examples gate"
+REPOSITORY = Path(__file__).resolve().parents[2]
+LOCATIONS = (
+    "HOME",
+    "TMPDIR",
+    "XDG_CONFIG_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_DATA_HOME",
+    "XDG_STATE_HOME",
+    "AIIDA_PATH",
+    "HF_HOME",
+    "TORCH_HOME",
+)
+"""Environment variables that point where a tool may write, each sent into the scratch folder."""
 
 
 def all_modules() -> tuple[Any, ...]:
@@ -41,45 +61,108 @@ def all_modules() -> tuple[Any, ...]:
 
 @contextmanager
 def no_network() -> Iterator[None]:
-    """Refuse every name lookup and every connection to an internet address, as long as the block lasts."""
-    real = (socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo, socket.create_connection)
+    """In Python, refuse every name lookup, and every connection and datagram to an internet address, as long as the
+    block lasts. Local sockets (``socketpair``, Unix sockets), which asyncio uses, still work."""
+    names = ("getaddrinfo", "gethostbyname", "gethostbyname_ex", "gethostbyaddr", "getnameinfo", "create_connection")
+    real_functions = {name: getattr(socket, name) for name in names}
+    methods = ("connect", "connect_ex", "sendto", "sendmsg")
+    real_methods = {name: getattr(socket.socket, name) for name in methods}
 
     def refuse(*args: object, **kwargs: object) -> Any:
         raise OSError(BLOCKED)
 
-    def connect(self: Any, address: Any) -> None:
-        if self.family in (socket.AF_INET, socket.AF_INET6):
-            raise OSError(BLOCKED)
-        real[0](self, address)
+    def guarded(name: str) -> Any:
+        real = real_methods[name]
 
-    def connect_ex(self: Any, address: Any) -> int:
-        if self.family in (socket.AF_INET, socket.AF_INET6):
-            raise OSError(BLOCKED)
-        return real[1](self, address)
+        def method(self: Any, *args: Any, **kwargs: Any) -> Any:
+            if self.family in (socket.AF_INET, socket.AF_INET6):
+                raise OSError(BLOCKED)
+            return real(self, *args, **kwargs)
 
-    socket.socket.connect, socket.socket.connect_ex = connect, connect_ex  # type: ignore[method-assign]
-    socket.getaddrinfo, socket.create_connection = refuse, refuse
+        return method
+
+    for name in names:
+        setattr(socket, name, refuse)
+    for name in methods:
+        setattr(socket.socket, name, guarded(name))
     try:
         yield
     finally:
-        socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo, socket.create_connection = real  # type: ignore[method-assign]
+        for name, real in real_functions.items():
+            setattr(socket, name, real)
+        for name, real in real_methods.items():
+            setattr(socket.socket, name, real)
+
+
+@contextmanager
+def no_programs() -> Iterator[None]:
+    """Refuse to start a program, by subprocess (asyncio's included), ``os.system``, the spawn and exec functions, as
+    long as the block lasts."""
+    targets: list[tuple[Any, str]] = [(subprocess.Popen, "_execute_child")]
+    targets += [
+        (os, name)
+        for name in (
+            "system",
+            "posix_spawn",
+            "posix_spawnp",
+            "spawnv",
+            "spawnve",
+            "spawnvp",
+            "spawnvpe",
+            "execv",
+            "execve",
+        )
+        if hasattr(os, name)
+    ]
+    real = [(owner, name, getattr(owner, name)) for owner, name in targets]
+
+    def refuse(*args: object, **kwargs: object) -> Any:
+        raise OSError(NO_PROGRAMS)
+
+    for owner, name, _ in real:
+        setattr(owner, name, refuse)
+    try:
+        yield
+    finally:
+        for owner, name, function in real:
+            setattr(owner, name, function)
 
 
 @contextmanager
 def scratch_folder() -> Iterator[str]:
-    """A temporary folder as the working directory and ``HOME``, both put back afterwards."""
-    cwd, home = os.getcwd(), os.environ.get("HOME")
+    """A temporary folder as the working directory and every location in ``LOCATIONS``, all put back afterwards."""
+    cwd = os.getcwd()
+    saved = {name: os.environ.get(name) for name in LOCATIONS}
+    saved_tempdir = tempfile.tempdir
     with tempfile.TemporaryDirectory(prefix="goldilocks-examples-") as folder:
         os.chdir(folder)
-        os.environ["HOME"] = folder
+        for name in LOCATIONS:
+            os.environ[name] = folder
+        tempfile.tempdir = folder
         try:
             yield folder
         finally:
             os.chdir(cwd)
-            if home is None:
-                os.environ.pop("HOME", None)
-            else:
-                os.environ["HOME"] = home
+            tempfile.tempdir = saved_tempdir
+            for name, value in saved.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+
+
+def repository_state(root: Path = REPOSITORY) -> str | None:
+    """``git status`` of the repository, untracked files included, or None where git cannot say."""
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(root), "status", "--porcelain", "--untracked-files=all"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    return done.stdout if done.returncode == 0 else None
 
 
 def run_example(module: Any, tool: Any, example: Any, *, asynchronous: bool) -> str | None:
@@ -106,11 +189,15 @@ def run_example(module: Any, tool: Any, example: Any, *, asynchronous: bool) -> 
     answers = list(example.answers)
     try:
         state = step({"messages": [AIMessage("", tool_calls=[call])]})
-        while state.get("__interrupt__"):
+        while pending := state.get("__interrupt__"):
+            if len(pending) > 1:
+                return f"pauses with {len(pending)} questions at once"
             if not answers:
                 return f"pauses more often than its {len(example.answers)} answers"
-            state = step(Command(resume=answers.pop(0)))
-    except Exception as error:
+            state = step(Command(resume={pending[0].id: answers.pop(0)}))
+    except KeyboardInterrupt:
+        raise
+    except BaseException as error:
         return f"raised {type(error).__name__}: {str(error)[:200]}"
     if answers:
         return f"pauses less often than its {len(example.answers)} answers"
@@ -127,11 +214,12 @@ def run_example(module: Any, tool: Any, example: Any, *, asynchronous: bool) -> 
     return None
 
 
-def check(modules: Sequence[Any]) -> tuple[list[str], int]:
+def check(modules: Sequence[Any], root: Path = REPOSITORY) -> tuple[list[str], int]:
     """Every problem, and the number of examples run."""
     problems: list[str] = []
     examples = 0
-    with scratch_folder(), no_network():
+    before = repository_state(root)
+    with no_network(), no_programs():
         for module in modules:
             try:
                 stand_ins = module.offline() if module.offline is not None else nullcontext()
@@ -140,28 +228,43 @@ def check(modules: Sequence[Any]) -> tuple[list[str], int]:
                         for number, example in enumerate(tool.examples, start=1):
                             examples += 1
                             for asynchronous in (False, True):
-                                problem = run_example(module, tool, example, asynchronous=asynchronous)
+                                with scratch_folder():
+                                    problem = run_example(module, tool, example, asynchronous=asynchronous)
                                 if problem:
                                     path = "async" if asynchronous else "sync"
                                     problems.append(f"{tool.id}, example {number} ({example.shows}; {path}): {problem}")
-            except Exception as error:
+            except KeyboardInterrupt:
+                raise
+            except BaseException as error:
                 problems.append(f"module {module.name}: its stand-ins failed ({type(error).__name__}: {error})")
+    after = repository_state(root)
+    if before is not None and after is not None and before != after:
+        changed = sorted(set(after.splitlines()) ^ set(before.splitlines()))
+        problems.append(f"the examples changed the repository: {'; '.join(changed)}")
     return problems, examples
 
 
 def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="examples_offline.py", description="Run every tool's examples offline.")
+    parser.add_argument("--module", metavar="NAME", help="run only this module's examples")
+    options = parser.parse_args(argv[1:])
     try:
         modules = all_modules()
     except Exception as error:
         print(f"examples-offline: the module lists do not load: {type(error).__name__}: {error}")
         print("examples-offline: FAILED")
         return 1
-    if len(argv) > 2 and argv[1] == "--module":
-        modules = tuple(module for module in modules if module.name == argv[2])
+    if options.module is not None:
+        modules = tuple(module for module in modules if module.name == options.module)
         if not modules:
-            print(f"examples-offline: no module is called {argv[2]!r}")
+            print(f"examples-offline: no module is called {options.module!r}")
             return 1
-    problems, examples = check(modules)
+    try:
+        problems, examples = check(modules)
+    except KeyboardInterrupt:
+        raise
+    except BaseException as error:
+        problems, examples = [f"the gate itself stopped: {type(error).__name__}: {error}"], 0
     for problem in problems:
         print(f"examples-offline: {problem}")
     if problems:

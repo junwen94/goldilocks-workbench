@@ -36,7 +36,7 @@ from functools import cached_property
 from types import MappingProxyType
 from typing import Any, Final
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 
 from goldilocks_workbench.budgets import load_budgets
 from goldilocks_workbench.contracts.errors import INVALID_ARGUMENTS
@@ -87,6 +87,12 @@ def always_available() -> Availability:
     return AVAILABLE
 
 
+PATH_FAILURES: Final = frozenset(
+    {"tool_error", "invalid_result", "no_result", "result_too_large", "unavailable", "unknown_tool", "error_too_large"}
+)
+"""The error kinds the dispatch path gives when a tool is broken or cannot run; no example may expect them."""
+
+
 class Example(BaseModel):
     """A call the tool must handle. ``tools/checks/examples_offline.py`` runs every example offline, through the
     dispatch path in a tool node, with the module's stand-ins and no network (D10)."""
@@ -104,6 +110,13 @@ class Example(BaseModel):
         default=(), description="The user's answers to the tool's pauses (interrupt()), in order."
     )
     form: Form | None = Field(default=None, description="The form whose limits the call runs under; None: none.")
+
+    @field_validator("error")
+    @classmethod
+    def _not_a_failure_of_the_path(cls, error: str | None) -> str | None:
+        if error in PATH_FAILURES:
+            raise ValueError(f"{error} means the tool is broken or cannot run; an example shows what it handles")
+        return error
 
 
 def is_json(value: object) -> bool:
@@ -345,6 +358,8 @@ def _problems(spec: ToolSpec) -> list[str]:
         problems += [f"input field {problem}" for problem in hint_problems(spec.input_model)]
     if not spec.examples:
         problems.append("the tool has no examples")
+    elif all(example.error is not None for example in spec.examples):
+        problems.append("no example ends in a result; at least one must show the tool working")
     if "input" in schemas:
         for number, example in enumerate(spec.examples, start=1):
             problem = _example_problem(spec.input_model, example)

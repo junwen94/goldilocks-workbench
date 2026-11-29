@@ -3,6 +3,7 @@
 import importlib.util
 import os
 import socket
+import subprocess
 import sys
 import urllib.request
 from collections.abc import Iterator
@@ -13,7 +14,7 @@ from typing import Annotated, Any
 
 import pytest
 from langgraph.types import interrupt
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, JsonValue
 
 from goldilocks_workbench.contracts import DIMENSIONLESS, ErrorEnvelope, Unit
 from goldilocks_workbench.registry import Example, Form, SideEffect, ToolContext, ToolModule, ToolSpec
@@ -117,10 +118,11 @@ def test_an_example_may_expect_a_refusal_by_its_form_s_limit_or_its_arguments() 
 
 
 def test_an_example_that_ends_otherwise_fails_and_says_how() -> None:
+    works = Example(args={"formula": "Si"}, shows="a formula")
     expects = Example(args={"formula": "Si"}, shows="expects a refusal", error="over_limit")
-    assert problems(tool("count", count, expects)) == [
-        "demo:count, example 1 (expects a refusal; sync): ends in a result, not the over_limit it expects",
-        "demo:count, example 1 (expects a refusal; async): ends in a result, not the over_limit it expects",
+    assert problems(tool("count", count, works, expects)) == [
+        "demo:count, example 2 (expects a refusal; sync): ends in a result, not the over_limit it expects",
+        "demo:count, example 2 (expects a refusal; async): ends in a result, not the over_limit it expects",
     ]
     found = problems(tool("wrong", wrong))
     assert len(found) == 2 and "ends in an error, invalid_result" in found[0]
@@ -208,3 +210,103 @@ def test_main_fails_when_a_module_list_does_not_load(
 def test_the_repository_s_lists_pass() -> None:
     found, _ = GATE.check(GATE.all_modules())
     assert found == []
+
+
+def starts_a_program(args: Query, context: ToolContext) -> Found:
+    subprocess.run(["true"], check=True)
+    return Found(count=1)
+
+
+def looks_up(args: Query, context: ToolContext) -> Found:
+    socket.gethostbyname("example.com")
+    return Found(count=1)
+
+
+def sends_a_datagram(args: Query, context: ToolContext) -> Found:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+        udp.sendto(b"x", ("1.1.1.1", 53))
+    return Found(count=1)
+
+
+def test_programs_name_lookups_and_datagrams_are_blocked_too() -> None:
+    for name, run in (("program", starts_a_program), ("lookup", looks_up), ("datagram", sends_a_datagram)):
+        found = problems(tool(name, run))
+        assert len(found) == 2 and "ends in an error, tool_error" in found[0], (name, found)
+    with GATE.no_programs():
+        with pytest.raises(OSError, match="starting a program is blocked"):
+            subprocess.run(["true"], check=False)
+        with pytest.raises(OSError, match="starting a program is blocked"):
+            os.system("true")
+    assert subprocess.run(["true"], check=False).returncode == 0
+
+
+def fresh_folder(args: Query, context: ToolContext) -> Found:
+    seen = Path("left_behind.txt").exists() or Path(os.environ["TMPDIR"], "left_behind.txt").exists()
+    Path("left_behind.txt").write_text("x")
+    return Found(count=int(seen))
+
+
+def test_every_run_gets_a_scratch_folder_of_its_own() -> None:
+    found, _ = GATE.check([module(tool("fresh", fresh_folder))])
+    assert found == []
+
+    @contextmanager
+    def capture() -> Iterator[None]:
+        yield
+
+    for name in GATE.LOCATIONS:
+        with GATE.scratch_folder() as folder:
+            assert os.environ[name] == folder
+
+
+ANSWERS: list[Any] = []
+
+
+def records(args: Query, context: ToolContext) -> Found:
+    ANSWERS.append(interrupt({"question": "which?"}))
+    return Found(count=1)
+
+
+def test_any_json_answer_reaches_the_tool_unchanged() -> None:
+    options: list[JsonValue] = [{}, None, {"pick": 2}, "x", 0]
+    for answer in options:
+        ANSWERS.clear()
+        example = Example(args={"formula": "Si"}, shows="an answer", answers=(answer,))
+        assert problems(tool("records", records, example)) == []
+        assert ANSWERS[-1] == answer
+
+
+PROBE = REPO / "zz_examples_offline_probe.txt"
+
+
+def writes_into_the_repository(args: Query, context: ToolContext) -> Found:
+    PROBE.write_text("x")
+    return Found(count=1)
+
+
+def test_a_write_into_the_repository_by_an_absolute_path_is_reported() -> None:
+    try:
+        found = problems(tool("writes", writes_into_the_repository))
+    finally:
+        PROBE.unlink(missing_ok=True)
+    assert found == ["the examples changed the repository: ?? zz_examples_offline_probe.txt"]
+
+
+def leaves(args: Query, context: ToolContext) -> Found:
+    sys.exit(0)
+
+
+def test_a_tool_that_exits_is_a_failure_not_the_end_of_the_gate(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    found = problems(tool("leaves", leaves))
+    assert len(found) == 2 and "raised SystemExit" in found[0]
+    monkeypatch.setattr(GATE, "all_modules", lambda: (module(tool("leaves", leaves)),))
+    assert GATE.main(["examples_offline.py"]) == 1
+    capsys.readouterr()
+
+
+def test_a_module_flag_without_a_name_is_an_error_not_every_module() -> None:
+    with pytest.raises(SystemExit) as stopped:
+        GATE.main(["examples_offline.py", "--module"])
+    assert stopped.value.code == 2

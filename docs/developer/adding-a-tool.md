@@ -33,7 +33,7 @@ The registry refuses an entry that lacks any of these, and lists every problem a
   which carries its evidence kind (hook 7), unless it is about running the work, such as a wall time
   (`Unit("s", operational=True)`, owner's decision 16);
 - a result that is a JSON object with declared fields, keeping no undeclared ones (no `extra="allow"`);
-- at least one example, whose arguments pass the same check as a live call;
+- at least one example that ends in a result, whose arguments pass the same check as a live call;
 - a side-effect class (`SideEffect`). Without one, a tool is `undeclared`: the user approves each call, and the
   module needs stand-ins (below).
 
@@ -43,11 +43,13 @@ the model layer (litellm, LangChain chat models, `goldilocks_workbench.models`),
 ## Examples, and the offline gate
 
 `tools/checks/examples_offline.py` runs every example the way a model would call the tool, through the dispatch path
-in a LangGraph tool node, on the synchronous and the asynchronous path, with the network blocked and a scratch folder
-as working directory and `HOME` (D10). An example:
+in a LangGraph tool node, on the synchronous and the asynchronous path (D10). Each run has a scratch folder of its own
+as working directory, `HOME` and temporary folder; the network and starting programs are blocked; and a change to the
+repository's files fails the gate. An example:
 
 - ends in a result, unless it names the error kind it expects (`Example(error="over_limit")`), such as a form's limit
-  refusing it, or `"invalid_arguments"` for arguments the check must refuse;
+  refusing it, or `"invalid_arguments"` for arguments the check must refuse. The dispatch path's own failures
+  (`tool_error`, `invalid_result`, `unavailable`, ...) mean the tool is broken, and no example may expect them;
 - answers the tool's pauses, in order (`Example(answers=(...))`);
 - runs under a form's limits when it names the form (`Example(form=Form.CHAT)`).
 

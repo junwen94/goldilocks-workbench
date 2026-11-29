@@ -15,8 +15,8 @@ on the module, so that adding a module changes no form (D6, D10).
 
 A module also brings the stand-ins its tools run on offline (``offline``): recorded responses, a fake scheduler, a
 local AiiDA profile. ``tools/checks/examples_offline.py`` runs every example inside them, with the network blocked
-(D10). A module with a tool that submits, deletes, runs a script or has no declared class must have them, so that the
-gate can never perform the effect.
+(D10). A module with a tool that submits, deletes, runs a script or has no declared class must have them, so that its
+examples run on stand-ins; the gate also blocks the network and starting programs.
 """
 
 from __future__ import annotations
