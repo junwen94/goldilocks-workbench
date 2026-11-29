@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import replace
 from decimal import Decimal
 from enum import IntEnum, StrEnum
@@ -64,6 +65,7 @@ def module(name: str = "databases", tools: tuple[ToolSpec, ...] | None = None, *
         "package": "goldilocks-workbench",
         "forms": frozenset(Form),
         "tools": tools if tools is not None else (make(f"{name}:search"),),
+        "offline": nullcontext,
     }
     return ToolModule(**(fields | changes))
 

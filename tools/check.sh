@@ -58,6 +58,13 @@ if need uv && run "uv lock --check" uvr lock --check && run "uv sync --locked --
   step "import boundary (tools/checks/import_boundary.py)"
   uvr run --no-sync python tools/checks/import_boundary.py "$root" || fail=1
 
+  step "registry sync (tools/checks/registry_sync.py)"
+  uvr run --no-sync python tools/checks/registry_sync.py "$root" || fail=1
+
+  step "offline examples (tools/checks/examples_offline.py)"
+  # Every tool's examples through the dispatch path, on their module's stand-ins, with the network blocked (D10).
+  uvr run --no-sync python tools/checks/examples_offline.py || fail=1
+
   step "budgets (tools/checks/budgets.py)"
   # Fetches qwen3.8 27B's tokenizer once into ~/.cache/goldilocks, checked by its sha256 (owner's decision 15).
   uvr run --no-sync python tools/checks/budgets.py "$root" || fail=1

@@ -8,6 +8,7 @@ import math
 import threading
 import warnings
 from collections.abc import Callable
+from contextlib import nullcontext
 from typing import Annotated, Any, Self
 
 import pytest
@@ -404,7 +405,16 @@ def test_an_outcome_holds_exactly_one_of_result_and_error() -> None:
 
 def test_the_dispatcher_finds_tools_by_model_name_never_by_an_alias() -> None:
     registry = Registry(
-        [ToolModule("demo", "Demo", "goldilocks-workbench", frozenset(Form), (TOOLS["count"], TOOLS["later"]))]
+        [
+            ToolModule(
+                "demo",
+                "Demo",
+                "goldilocks-workbench",
+                frozenset(Form),
+                (TOOLS["count"], TOOLS["later"]),
+                offline=nullcontext,
+            )
+        ]
     )
     dispatcher = Dispatcher(registry, STORE)
     good = dispatcher.call("demo_count", {"formula": "Si"}, CONTEXT)
@@ -488,7 +498,16 @@ def test_concurrent_async_calls_keep_their_own_ids() -> None:
 
 def test_langchain_tools_wraps_every_tool_of_a_registry() -> None:
     registry = Registry(
-        [ToolModule("demo", "Demo", "goldilocks-workbench", frozenset(Form), (TOOLS["count"], TOOLS["later"]))]
+        [
+            ToolModule(
+                "demo",
+                "Demo",
+                "goldilocks-workbench",
+                frozenset(Form),
+                (TOOLS["count"], TOOLS["later"]),
+                offline=nullcontext,
+            )
+        ]
     )
     assert [t.name for t in langchain_tools(registry, STORE)] == ["demo_count", "demo_later"]
 
@@ -497,7 +516,7 @@ def test_langchain_tools_wraps_every_tool_of_a_registry() -> None:
 
 
 def registry_of(*specs: ToolSpec) -> Registry:
-    return Registry([ToolModule("demo", "Demo", "goldilocks-workbench", frozenset(Form), specs)])
+    return Registry([ToolModule("demo", "Demo", "goldilocks-workbench", frozenset(Form), specs, offline=nullcontext)])
 
 
 def graph_of(node: Any) -> Any:

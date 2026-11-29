@@ -4,6 +4,7 @@ D27; ada D6)."""
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from typing import Annotated, Any
 
 import pytest
@@ -71,7 +72,7 @@ def tool(name: str, summary: str = "Look a formula up.", **changes: Any) -> Tool
 
 
 def module(name: str, *tools: ToolSpec, forms: frozenset[Form] = ALL, **changes: Any) -> ToolModule:
-    return ToolModule(name, name.title(), "goldilocks-workbench", forms, tools, **changes)
+    return ToolModule(name, name.title(), "goldilocks-workbench", forms, tools, **({"offline": nullcontext} | changes))
 
 
 # Which forms offer a tool
@@ -215,7 +216,7 @@ def test_step_two_shows_the_chosen_tools_interfaces() -> None:
 
 def test_a_profile_holds_what_its_form_offers() -> None:
     submit = tool("slurm:submit", side_effect=SideEffect.SUBMITS_TO_CLUSTER)
-    slurm = ToolModule("slurm", "Slurm", "goldilocks-ada", frozenset({Form.ADA}), (submit,))
+    slurm = ToolModule("slurm", "Slurm", "goldilocks-ada", frozenset({Form.ADA}), (submit,), offline=nullcontext)
     builder = module("builder", tool("builder:supercell"), limits={Form.CHAT: {"max_atoms": 500}})
     everything = Registry([builder, slurm])
     chat, ada = Profile(Form.CHAT, everything), Profile(Form.ADA, everything)

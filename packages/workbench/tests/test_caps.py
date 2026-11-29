@@ -7,6 +7,7 @@ import logging
 import random
 import threading
 import time
+from contextlib import nullcontext
 from typing import Annotated, Any, Literal
 
 import pytest
@@ -549,7 +550,9 @@ def test_a_refusal_fits_budgets_toml_s_cap_and_shows_problems_whatever_the_tool_
 
 def test_the_tool_node_answers_with_the_cut_result() -> None:
     store = MemoryStore()
-    registry = Registry([ToolModule("demo", "Demo", "goldilocks-workbench", frozenset(Form), (make("big", BIG),))])
+    registry = Registry(
+        [ToolModule("demo", "Demo", "goldilocks-workbench", frozenset(Form), (make("big", BIG),), offline=nullcontext)]
+    )
     builder = StateGraph(MessagesState)
     builder.add_node("tools", tool_node(registry, store))
     builder.add_edge(START, "tools")

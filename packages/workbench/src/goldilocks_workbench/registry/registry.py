@@ -12,6 +12,11 @@ forms cannot run, so that a catalogue or profile made for a form from a registry
 form can offer. A tool may be offered by fewer forms than its module, such as DFT's bundle download in chat only, and
 a module may set limits for a form, such as Structure Builder's size limits in chat (ada D6): both are declared here,
 on the module, so that adding a module changes no form (D6, D10).
+
+A module also brings the stand-ins its tools run on offline (``offline``): recorded responses, a fake scheduler, a
+local AiiDA profile. ``tools/checks/examples_offline.py`` runs every example inside them, with the network blocked
+(D10). A module with a tool that submits, deletes, runs a script or has no declared class must have them, so that the
+gate can never perform the effect.
 """
 
 from __future__ import annotations
@@ -20,7 +25,8 @@ import dataclasses
 import difflib
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
@@ -54,6 +60,8 @@ NOT_IN_LIGHT_FORMS: Final[Mapping[SideEffect, str]] = MappingProxyType(
 """Side-effect classes that a module offered to chat or Ada may not hold, with the reason."""
 MODULE_NAME: Final = re.compile(r"[a-z][a-z0-9_]*")
 LIMIT_NAME: Final = re.compile(r"[a-z][a-z0-9_]*")
+NEED_STAND_INS: Final = frozenset(SideEffect) - {SideEffect.READ_ONLY, SideEffect.WRITES_LOCAL}
+"""Side-effect classes whose tools the offline gate may run only on the module's stand-ins."""
 
 
 class Origin(StrEnum):
@@ -78,6 +86,8 @@ class ToolModule:
     limits: Mapping[Form, Mapping[str, Any]] = field(default_factory=dict)
     """Limits a form sets on this module's tools, by name, as JSON values, such as chat's ``max_atoms``; the dispatch
     path hands them to each call (``ToolContext.limits``)."""
+    offline: Callable[[], AbstractContextManager[object]] | None = None
+    """Puts the module's stand-ins in place for the offline examples gate, and takes them away again."""
     origin: ClassVar[Origin] = Origin.OFFICIAL
     """Every tool module is official: tool groups are modules in this repository (D10)."""
 
@@ -105,6 +115,17 @@ class ToolModule:
             if light and reason:
                 problems.append(f"{tool.id} is {tool.side_effect.value}, which {light} cannot offer: {reason}")
         problems += _limit_problems(self.limits, self.forms)
+        problems += [
+            f"{tool.id} is {tool.side_effect.value}, so the module needs stand-ins for its examples (offline)"
+            for tool in self.tools
+            if self.offline is None and tool.side_effect in NEED_STAND_INS
+        ]
+        problems += [
+            f"{tool.id}'s example {number} runs in {example.form}, which does not offer the tool"
+            for tool in self.tools
+            for number, example in enumerate(tool.examples, start=1)
+            if example.form is not None and example.form not in self.forms_of(tool)
+        ]
         if not self.tools:
             problems.append("it has no tools")
         problems += [f"{tool.id} is not named '{self.name}:...'" for tool in self.tools if tool.source != self.name]

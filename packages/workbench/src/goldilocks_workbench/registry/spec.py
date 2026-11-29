@@ -38,6 +38,7 @@ from typing import Any, Final
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from goldilocks_workbench.budgets import load_budgets
+from goldilocks_workbench.contracts.errors import INVALID_ARGUMENTS
 from goldilocks_workbench.contracts.values import CARRIES_UNIT_KEY, DIMENSIONLESS, OPERATIONAL_KEY, UNIT_KEY
 from goldilocks_workbench.dispatch.arguments import ArgumentsRefused, check_arguments, hint_problems
 from goldilocks_workbench.dispatch.caps import MINIMUM_CAP
@@ -86,12 +87,22 @@ def always_available() -> Availability:
 
 
 class Example(BaseModel):
-    """A call the tool must handle; the check runs every example offline (D10)."""
+    """A call the tool must handle. ``tools/checks/examples_offline.py`` runs every example offline, through the
+    dispatch path in a tool node, with the module's stand-ins and no network (D10)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     args: dict[str, JsonValue]
     shows: str = Field(min_length=1, description="What the example shows.")
+    error: str | None = Field(
+        default=None,
+        pattern=r"^[a-z][a-z0-9_]*$",
+        description="The kind of error envelope the call must end in, such as a form's limit refusing; None: a result.",
+    )
+    answers: tuple[JsonValue, ...] = Field(
+        default=(), description="The user's answers to the tool's pauses (interrupt()), in order."
+    )
+    form: Form | None = Field(default=None, description="The form whose limits the call runs under; None: none.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -320,10 +331,11 @@ def _problems(spec: ToolSpec) -> list[str]:
 
 
 def _example_problem(model: type[BaseModel], example: Example) -> str | None:
+    """Arguments that pass the live check, or are refused by it when the example expects that refusal."""
     try:
         check_arguments(model, example.args)
     except ArgumentsRefused as refused:
-        return f"is not valid: {refused}"
+        return None if example.error == INVALID_ARGUMENTS else f"is not valid: {refused}"
     except Exception as error:
         return f"raised {type(error).__name__}: {error}"
-    return None
+    return "is accepted, though it expects its arguments refused" if example.error == INVALID_ARGUMENTS else None

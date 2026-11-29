@@ -125,7 +125,7 @@ def module_with(name: str, package: str) -> object:
     from pydantic import BaseModel, ConfigDict
 
     from goldilocks_workbench.contracts import DIMENSIONLESS, Unit
-    from goldilocks_workbench.registry import Example, Form, ToolModule, ToolSpec
+    from goldilocks_workbench.registry import Example, Form, SideEffect, ToolModule, ToolSpec
 
     class Query(BaseModel):
         model_config = ConfigDict(extra="forbid")
@@ -142,6 +142,7 @@ def module_with(name: str, package: str) -> object:
         return_model=Found,
         run=lambda args, context: Found(count=1),
         examples=(Example(args={"formula": "Si"}, shows="a formula"),),
+        side_effect=SideEffect.READ_ONLY,
     )
     forms = frozenset(Form) if package == "goldilocks-workbench" else frozenset({Form.ADA})
     return ToolModule(name, name.title(), package, forms, (tool,))
