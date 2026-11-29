@@ -12,13 +12,13 @@ dependencies = [
   "aiida-quantumespresso~=5.1.0",
   "aiida-pseudo~=1.11.0",
   # From aiida-mlip's main branch, pinned to a commit in [tool.uv.sources] below, until a release supports
-  # aiida-core 2.9; then from PyPI again (owner, 2026-11-29; plan, "aiida-core and aiida-mlip versions";
-  # ddmms/goldilocks-workbench#2). Its newest release, 0.5.0, requires aiida-core~=2.7.4. The pinned commit's
-  # pyproject.toml also says 0.5.0, so this requirement matches the checkout, but the version string does not name
-  # the code: uv records the commit in the installed package's direct_url.json. The git source applies to this
-  # workspace only, and installing it needs the git program. Elsewhere, as for a built goldilocks-agent wheel, this
-  # requirement asks PyPI, where 0.5.0 does not resolve with aiida-core 2.9: the install fails rather than fall back
-  # to 0.3.0, so no goldilocks-agent release can be made while the git source stands.
+  # aiida-core 2.9; then from PyPI again. A goldilocks-agent release made before then keeps the source (owner,
+  # 2026-11-29; plan, "aiida-core and aiida-mlip versions"; ddmms/goldilocks-workbench#2). Its newest release,
+  # 0.5.0, requires aiida-core~=2.7.4. The pinned commit's pyproject.toml also says 0.5.0, so this requirement
+  # matches it, but the version string does not name the code: the installed package's direct_url.json holds the
+  # archive's URL, which names the commit. The source applies to this workspace and to a lock made from it. A built
+  # goldilocks-agent wheel keeps only this requirement, since PyPI refuses a direct dependency, and from PyPI alone
+  # it fails to resolve rather than fall back to 0.3.0; the app (D21.2) and the container (M10) install from the lock.
   "aiida-mlip~=0.5.0",
   "deepagents~=0.7.42",
   "langgraph~=1.2.24",
@@ -29,8 +29,9 @@ goldilocks-agent = "goldilocks_agent.cli:main"
 
 [tool.uv.sources]
 goldilocks-workbench = { workspace = true }
-# aiida-mlip's main on 2026-11-29 (commit of 2026-10-26), the commit spike S7 resolved against.
-aiida-mlip = { git = "https://github.com/stfc/aiida-mlip", rev = "0a7becb95ff27f7944ba0b7b26f207589c8e3fde" }
+# aiida-mlip's main on 2026-11-29 (commit 0a7becb of 2026-10-26, the one spike S7 resolved against), as GitHub's
+# archive of that commit: it installs without git, and uv.lock records its sha256 (owner, 2026-11-29).
+aiida-mlip = { url = "https://github.com/stfc/aiida-mlip/archive/0a7becb95ff27f7944ba0b7b26f207589c8e3fde.tar.gz" }
 
 [build-system]
 requires = ["uv_build>=0.12.9,<0.14"]

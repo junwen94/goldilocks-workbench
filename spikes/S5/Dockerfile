@@ -6,9 +6,8 @@
 FROM python:3.12-slim
 ARG WORKSPACE=1
 # As S2's image: a compiler for pycifrw, which has no wheel for Linux arm64 and Python 3.12, and procps, without
-# which AiiDA's core.direct scheduler reports every job as finished at once (S2); git, with which uv installs
-# aiida-mlip from its git source (plan, "aiida-core and aiida-mlip versions").
-RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev procps git && rm -rf /var/lib/apt/lists/*
+# which AiiDA's core.direct scheduler reports every job as finished at once (S2).
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev procps && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir "uv>=0.12.9,<0.14"
 WORKDIR /repo
 COPY pyproject.toml uv.lock .python-version ./

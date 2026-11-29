@@ -83,7 +83,7 @@ atomic-tools = [
 [[package]]
 name = "aiida-mlip"
 version = "0.5.0"
-source = { git = "https://github.com/stfc/aiida-mlip?rev=0a7becb95ff27f7944ba0b7b26f207589c8e3fde#0a7becb95ff27f7944ba0b7b26f207589c8e3fde" }
+source = { url = "https://github.com/stfc/aiida-mlip/archive/0a7becb95ff27f7944ba0b7b26f207589c8e3fde.tar.gz" }
 dependencies = [
     { name = "aiida-core" },
     { name = "aiida-workgraph" },
@@ -91,6 +91,21 @@ dependencies = [
     { name = "janus-core" },
     { name = "voluptuous" },
 ]
+sdist = { hash = "sha256:ad243461ae915b09a161123b71ce7bea090fcdadedc3984be94c78f05ef7a59e" }
+
+[package.metadata]
+requires-dist = [
+    { name = "aiida-core", specifier = "~=2.8" },
+    { name = "aiida-pseudo", marker = "extra == 'aiida-psuedo'", specifier = ">=1.7.0,<2.0.0" },
+    { name = "aiida-quantumespresso", marker = "extra == 'aiida-quantumespresso'", specifier = ">=4.14.0,<5.0.0" },
+    { name = "aiida-workgraph", specifier = ">=0.9.0,<0.10" },
+    { name = "ase", specifier = ">=3.24,<4.0" },
+    { name = "fpsample", marker = "extra == 'fpsample'", specifier = ">=1.0.2,<2" },
+    { name = "janus-core", specifier = ">=0.9.8,<0.10" },
+    { name = "janus-core", extras = ["mace"], marker = "extra == 'mace'" },
+    { name = "voluptuous", specifier = ">=0.15.2,<1" },
+]
+provides-extras = ["mace", "fpsample", "aiida-psuedo", "aiida-quantumespresso"]
 
 [[package]]
 name = "aiida-pseudo"
@@ -978,7 +993,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "aiida-core", specifier = "~=2.9.4" },
-    { name = "aiida-mlip", git = "https://github.com/stfc/aiida-mlip?rev=0a7becb95ff27f7944ba0b7b26f207589c8e3fde" },
+    { name = "aiida-mlip", url = "https://github.com/stfc/aiida-mlip/archive/0a7becb95ff27f7944ba0b7b26f207589c8e3fde.tar.gz" },
     { name = "aiida-pseudo", specifier = "~=1.11.0" },
     { name = "aiida-quantumespresso", specifier = "~=5.1.0" },
     { name = "deepagents", specifier = "~=0.7.42" },
