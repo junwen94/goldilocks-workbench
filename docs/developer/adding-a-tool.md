@@ -1,0 +1,72 @@
+# Adding a tool or a tool module
+
+A tool is Python: a function with a Pydantic input model and a return model, registered as an entry in a tool
+module (spec D10). A module is a group of tools such as Find in Databases. The registry is data: the catalogue the
+model sees, each form's profile, the dispatch path and the checks are all generated from it (plan, M1).
+
+## Start from the template
+
+```
+uv run python tools/new_module.py PACKAGE NAME "Title" [--forms chat,agent,ada]
+```
+
+`PACKAGE` is `workbench` (the shared package, which every form can offer), `agent` or `ada`. The command writes the
+module folder with one read-only template tool, a test, and one entry in the package's `MODULES` list, then runs the
+module's examples offline. Nothing else changes: no dispatcher, no form (D6, D10).
+
+| Package | The module goes in | Its list |
+|---|---|---|
+| `workbench` | `packages/workbench/src/goldilocks_workbench/modules/NAME/` | `goldilocks_workbench/modules/__init__.py` |
+| `agent` | `packages/agent/src/goldilocks_agent/NAME/` | `goldilocks_agent/modules.py` |
+| `ada` | `packages/ada/src/goldilocks_ada/NAME/` | `goldilocks_ada/modules.py` |
+
+## What a tool must have
+
+The registry refuses an entry that lacks any of these, and lists every problem at once (`registry/spec.py`):
+
+- an ID `module:name` (hook 14), a version `MAJOR.MINOR.PATCH`, and a summary of one line: the summary is its line
+  in the catalogue, held to 40 tokens (budgets.toml);
+- an input model that refuses unknown keys (`extra="forbid"`), on every object inside it; a choice between objects is
+  a discriminated union with a label field (owner's decision 18);
+- a unit on every number, in the input and in the result: `Annotated[float, Unit("Ry")]`, and
+  `Unit(DIMENSIONLESS)` for counts, indices and ratios. In a result, a number whose unit is not `1` is a `Value`,
+  which carries its evidence kind (hook 7), unless it is about running the work, such as a wall time
+  (`Unit("s", operational=True)`, owner's decision 16);
+- a result that is a JSON object with declared fields, keeping no undeclared ones (no `extra="allow"`);
+- at least one example, whose arguments pass the same check as a live call;
+- a side-effect class (`SideEffect`). Without one, a tool is `undeclared`: the user approves each call, and the
+  module needs stand-ins (below).
+
+A tool never calls an LLM (D11, AGENTS.md rule 3). `tools/checks/registry_sync.py` fails a tool whose code imports
+the model layer (litellm, LangChain chat models, `goldilocks_workbench.models`), through any chain of imports.
+
+## Examples, and the offline gate
+
+`tools/checks/examples_offline.py` runs every example the way a model would call the tool, through the dispatch path
+in a LangGraph tool node, on the synchronous and the asynchronous path, with the network blocked and a scratch folder
+as working directory and `HOME` (D10). An example:
+
+- ends in a result, unless it names the error kind it expects (`Example(error="over_limit")`), such as a form's limit
+  refusing it, or `"invalid_arguments"` for arguments the check must refuse;
+- answers the tool's pauses, in order (`Example(answers=(...))`);
+- runs under a form's limits when it names the form (`Example(form=Form.CHAT)`).
+
+Run one module's examples with `uv run python tools/checks/examples_offline.py --module NAME`.
+
+**Stand-ins.** A tool that reaches a service, AiiDA or an MLIP runs on the module's stand-ins in the gate: give the
+module `offline=`, a function returning a context manager that puts them in place (recorded responses, a fake
+scheduler). A module with a tool that submits, deletes, runs a script or has no declared class cannot be registered
+without them, so the gate never performs the effect.
+
+## Forms and limits
+
+A module names the forms that offer it (`forms=`). A tool may be offered by fewer (`ToolSpec(forms=...)`), such as a
+bundle download in chat only. A module offered to chat or Ada holds no sandbox or local-MLIP tool (AGENTS.md rule 4).
+A module sets limits for a form (`limits={Form.CHAT: {"max_atoms": 500}}`, JSON values); each call receives its
+form's limits in `ToolContext.limits`, and the tool holds to them itself, refusing with a typed error that names the
+limit (ada D6; plan, M3).
+
+## Before the PR
+
+Run `bash tools/check.sh` and paste its output (AGENTS.md). The module's own test, registry sync, the offline gate and
+the budgets check (every form's catalogue, every tool's interface) all run there.

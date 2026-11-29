@@ -46,10 +46,16 @@ uv sync --locked --all-packages: ok
 ruff check: ok
 ruff format --check: ok
 mypy (strict): ok
-pytest: ok (902 passed)
+pytest: ok (977 passed)
 
 == import boundary (tools/checks/import_boundary.py)
-import-boundary: ok (33 files)
+import-boundary: ok (41 files)
+
+== registry sync (tools/checks/registry_sync.py)
+registry-sync: ok (0 modules, 0 tools; no tool reaches the model layer)
+
+== offline examples (tools/checks/examples_offline.py)
+examples-offline: ok (0 examples of 0 tools, sync and async, network blocked)
 
 == budgets (tools/checks/budgets.py)
 budgets: ok (estimate at or above the tokenizer on 484 texts; Qwen/Qwen3.8-27B@3756181)
@@ -160,7 +166,8 @@ otherwise. The latest status counts, so a review posted earlier (a reply to a th
 2. **Physics values** come only from goldilocks-dft (goldilocks-core 0.3.3 until the pin moves; plan, owner's
    decision 27), from calculations or from the user. Every threshold in a check names its source.
 3. **Tools** enter only as registry modules, with examples and a return schema (D10). No tool calls an LLM
-   (D11).
+   (D11). To add one, start from `tools/new_module.py` and follow `docs/developer/adding-a-tool.md`; the skill
+   `docs/developer/skills/goldilocks-module/` walks an agent through it.
 4. **goldilocks-chat and goldilocks-Ada** never import agent code, Deep Agents, AiiDA or MLIP packages, nor each
    other, and have no shell (D1, D35; ada D8, ada D10). Ada's `slurm` module runs fixed programs only, with
    arguments built by code (ada D5).

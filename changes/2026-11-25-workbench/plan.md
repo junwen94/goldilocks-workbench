@@ -593,6 +593,7 @@ changes/2026-11-25-workbench/spikes/S1a-qwen-mechanics.md … S6a-S9-desk-checks
 pyproject.toml  uv.lock                uv workspace root (members packages/*), ruff, mypy, pytest
 tools/check.sh                         the single check (v4-process D22)
 tools/lint-records.sh                  records lint, ported from ddmms/goldilocks; lint-records-fixtures/ test it
+tools/new_module.py                    the module scaffold: template, list entry, offline examples (M1; hook 14)
 tools/checks/                          import_boundary.py, light_env.py (chat and Ada), no_shell.py (ada plan, A4),
                                        registry_sync.py, budgets.py, examples_offline.py,
                                        english_only.sh (exempts frontend/packages/ui/i18n/*.json), notice.sh,
@@ -603,12 +604,16 @@ tools/checks/                          import_boundary.py, light_env.py (chat an
 packages/workbench/src/goldilocks_workbench/      shared part (D1)
   budgets.toml                         D10 output caps, D11 size budgets; inside the package so every install reads it
   contracts/  registry/  dispatch/  models/  server/  store/  dft_client/
+                                       registry/catalogue.py (D27's catalogue and interfaces), registry/profile.py
   light_agent/                         the light agent factory for chat and Ada (ada D3)
   post_analysis/                       Post Analysis functions and the QE reader (ada D11)
-  modules/{find_in_databases,structure_builder,dft,literature}/
-packages/chat/src/goldilocks_chat/                profile.py, server.py, retention.py
-packages/ada/src/goldilocks_ada/                  server, profile, slurm module (ada D5; changes/2026-11-26-ada/plan.md)
+  modules/{find_in_databases,structure_builder,dft,literature}/   and modules/__init__.py, the package's MODULES
+packages/chat/src/goldilocks_chat/                modules.py (chat's registry and profile), profile.py, server.py,
+                                                  retention.py
+packages/ada/src/goldilocks_ada/                  modules.py (Ada's MODULES, registry and profile), server, profile,
+                                                  slurm module (ada D5; changes/2026-11-26-ada/plan.md)
 packages/agent/src/goldilocks_agent/
+  modules.py                           the agent's MODULES, registry and profile
   agent.py                             create_deep_agent: driver, tools, skills, sandboxed shell, memory
   planner/  executor/  runs/  watcher/
   aiida/                               owner thread, profile, wizard data, codes, routes/<code>/ (builders from
@@ -630,7 +635,7 @@ evals/                                 public tasks, fetchers (CompMat-Bench C06
 fixtures/                              recorded goldilocks-core responses, recorded pw.x/ph.x/q2r.x/matdyn.x outputs
                                        for replay stand-ins, recorded model replies
 spikes/                                scripts behind the spike results (not packaged)
-docs/developer/                        adding a tool or recipe, with a developer skill
+docs/developer/                        adding-a-tool.md; skills/goldilocks-module/ (the developer skill)
 ```
 
 **Package boundaries (D1; ada D3, D8, D11)**
@@ -1420,7 +1425,11 @@ Data fields and interface shapes only; anything needing new UI, a new parser, a 
 | Release channel | our wheels to PyPI; the app follows the release lock | yes (names) |
 | Default MACE checkpoint | recorded with its model card | yes |
 | aiida-hyperqueue (T08-04) | S9's written evaluation (`spikes/S6a-S9-desk-checks.md`): 0.4.0, early by its own README, Slurm only, a HyperQueue server on a login node; T08-04 stays out of the first version | no |
-| Developer skill | `docs/developer/`, pointed to from `AGENTS.md` | no |
+| Developer skill | `docs/developer/adding-a-tool.md` and the skill `docs/developer/skills/goldilocks-module/`, pointed to from `AGENTS.md`'s rule 3; the scaffold `tools/new_module.py` writes a module from the template, adds it to its package's list and runs its examples offline (hook 14) | no |
+| D27 catalogue (M1) | one line per recipe, then one per tool, `name: summary` as S1b measured; a tool named as the model calls it (`source_name`), a recipe `recipe_...`; unavailable tools left out at run time; every form's full catalogue held to 1,200 tokens and 40 a line, and every tool's step-two interface (name, ID, summary, input and return schemas) to step two's budget, by the tokenizer check | no |
+| Per-form offering and limits (D6, D10; ada D6) | declared on the module, so that adding a module changes no form: the forms that offer it, fewer for a tool that names its own; limits per form as JSON values, handed to each call in `ToolContext.limits`; a module chat or Ada offers holds no sandbox or local-MLIP tool. A form's profile is generated from these; chat's and Ada's profile files (M18, A2) add the prompt and the model. The ada plan's "chat's profile with Structure Builder and its limits" is that generated profile | yes |
+| D10 offline examples gate (M1) | every example through the dispatch path in a tool node, sync and async, inside its module's stand-ins, with the network blocked and a scratch folder as working directory and `HOME`; it ends in a result or in the error kind it names, its pauses answered from the example; a module with a tool that submits, deletes, runs a script or has no declared class must bring stand-ins (`tools/checks/examples_offline.py`) | no |
+| "A tool importing the model layer fails" (M1) | `tools/checks/registry_sync.py` reads each tool's code and every first-party module it imports, to the end, for litellm, LangChain chat models and provider clients, and `goldilocks_workbench.models` (D11) | no |
 | Retry list (code-review decisions-log row 81) | SCF: handler, then mixing, steps or diagonalisation; ionic step limit: more steps; wall time and memory: more resources within caps; imaginary modes and orderings not kept: always the user; MLIP: more steps within range, else the step fails; at most two options per step, as LLM values (dependency 8) | no |
 | Monitoring available (code-review decisions-log row 90) | S2 and S9 list it. S9: every monitor AiiDA and the plugins provide stops the job (`spikes/S6a-S9-desk-checks.md`). The plugins' own are used and may stop jobs (owner's decision 13, overturning part of D17.6): `quantumespresso.accuracy_stuck` on pw.x jobs (M9) and `VaspWorkChain`'s two defaults (M21); none of our own | decided (owner, 2026-11-29) |
 | If 27B falls short | not decided; the owner decides after E2 | yes |
