@@ -8,9 +8,9 @@ with no declared class needs approval." Ada has no plans, so each submission is 
 Owner's decision 7: "Local MLIP calculations through aiida-mlip need no approval of their own; they count against
 the plan card's caps (jobs, wall time), and going beyond a cap asks, as D25 does for HPC jobs."
 
-D10 names classes both by catch-up and by approval. Claude's reading, no record: a tool declares one of the seven
-classes below, and ``POLICIES`` maps each to both. ``writes_local`` needs no approval on Claude's reading of
-D25.5, by which the agent stops only where D25, D26 and D10 say; the owner may decide otherwise.
+D10 names classes both by catch-up and by approval. Claude's design: a tool declares one of the seven classes
+below, and ``POLICIES`` maps each to both. Owner's decision 15 (plan): ``writes_local`` needs no approval, and a DFT
+job on the user's own machine (D47) declares ``submits_to_cluster``, so it goes through D25's plan approval.
 
 Design references, re-implemented: MatOS's side-effect classes and replay strategies
 (``src/matos/workflows/nodeLifecycle.ts:695-815`` @a50fd76, design only); aiida-agents' declared write access,
@@ -40,7 +40,7 @@ class SideEffect(StrEnum):
     """Submits an MLIP calculation through aiida-mlip to this machine (owner's decision 7; D43)."""
     SUBMITS_TO_CLUSTER = "submits_to_cluster"
     """Submits a job to a cluster (D25; ada D5). A DFT job on the user's own machine (D47) declares this class
-    too, until the owner decides otherwise."""
+    too (owner's decision 15)."""
     DESTRUCTIVE = "destructive"
     """Deletes data or cancels jobs."""
     UNDECLARED = "undeclared"
