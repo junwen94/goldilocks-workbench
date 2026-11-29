@@ -124,7 +124,7 @@ def test_the_model_name_fits_model_apis() -> None:
 def test_version_summary_cap_and_tags_are_checked() -> None:
     assert has(problems_of(version="1.0"), "MAJOR.MINOR.PATCH")
     assert has(problems_of(summary="Search.\nMore."), "one non-empty line")
-    assert has(problems_of(output_cap_tokens=0), "positive number of tokens")
+    assert has(problems_of(output_cap_tokens=0), "the output cap is not between")
     assert has(problems_of(tags=("Bulk",)), "tag 'Bulk'")
     assert has(problems_of(tags=("bulk", "bulk")), "given twice")
 

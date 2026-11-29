@@ -46,10 +46,10 @@ uv sync --locked --all-packages: ok
 ruff check: ok
 ruff format --check: ok
 mypy (strict): ok
-pytest: ok (688 passed)
+pytest: ok (902 passed)
 
 == import boundary (tools/checks/import_boundary.py)
-import-boundary: ok (30 files)
+import-boundary: ok (33 files)
 
 == budgets (tools/checks/budgets.py)
 budgets: ok (estimate at or above the tokenizer on 484 texts; Qwen/Qwen3.8-27B@3756181)

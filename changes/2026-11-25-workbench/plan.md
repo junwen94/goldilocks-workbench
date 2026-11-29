@@ -375,6 +375,32 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
         note that its per-step wall time is "an item for the dependency list that feeds D18's record"
         (`spikes/S3-submission-key.md`). That item has no row yet; junwen94/goldilocks-workbench#24 tracks it, and it
         goes to goldilocks-dft's records from there.
+24. Chat and Ada keep cut results in memory for now (2026-11-29). Proposed by Claude on #34, chosen by the owner:
+    "acceptable until chat's and Ada's own milestones" (the owner's words, in English). No reason of the owner's
+    recorded. When an output cap cuts a result, the dispatch path keeps the full result in the store its runner gives
+    (M1). Until goldilocks-chat's milestone (M18) and goldilocks-Ada's (the ada plan) decide otherwise, chat and Ada
+    give it a `MemoryStore`: the full results stay in the process's memory, and nothing reads them yet. A reader on
+    the shared chat instance would have to be scoped to the user. The agent keeps its full results in the task's
+    folder, with its tasks. Claude's reason, given with the question, chosen by the owner: chat and Ada have neither
+    AiiDA nor a task's folder.
+    - Premises (AGENTS.md):
+      - D10's "full results stay in AiiDA or the task's folder" cannot hold for chat and Ada, which have neither;
+        this decision says where theirs stay until their milestones. For the agent, D10 still holds, on the owner's
+        reason and on the amendments Claude proposed, to which the owner did not object.
+      - D51 still holds, on Claude's reasons, chosen by the owner (limited to preferences the user can see and edit,
+        memory cannot quietly steer scientific choices; evaluations stay reproducible): a `MemoryStore` is not user
+        memory in D51's sense, since nothing reads it, the model never sees it, and it does not outlive the process
+        (Claude's reading).
+25. One PR per milestone (2026-11-29). The owner: "Right now one milestone has too many PRs; from now on, one milestone
+    is one PR." (Translated from Chinese by Claude.) "How each PR works", below, no longer lets a milestone be split
+    into several PRs of under ~800 changed lines; each milestone is one PR, whatever its size. M1 was split into six
+    (#28 to #32 and #34) before this decision; the rest of M1 is one more PR (Claude's reading of "from now on"). The
+    ada plan's "How each PR works", which follows this plan's, changes with it.
+    - Premises (AGENTS.md):
+      - The ~800-line limit came with this plan's first version, written by Claude and accepted by the owner
+        (1b56b97); no reason was recorded for it.
+      - v4-process D11 and D17 still hold, on their own reasons: each PR still has its description, its high-risk
+        categories and the pasted check output, and the owner still reviews and merges each one.
 26. goldilocks-dft has no GUI of its own (2026-11-29). **This overturns D18.2** (see Supersedes, above).
     goldilocks-dft ships no browser GUI: it is an engine reached over HTTP and through its command line, and this
     repository's DFT GUI (D12) is the one GUI for it. goldilocks-core 0.3.3's GUI stays published, frozen with it. This
@@ -666,11 +692,11 @@ convergence-study practice (task 4); literature queries (D49); units and convent
 
 ## Order of work
 
-**How each PR works.** One PR per heading below (a milestone may be several PRs of under ~800 changed lines,
-excluding generated and carried files). Claude opens each PR with a v4-process D11 description, the high-risk
-categories and the pasted check output; the owner runs `goldilocks-review`, approves and merges. Spikes come
-first: a script under `spikes/S<n>/` and a written result under `changes/2026-11-25-workbench/spikes/`. A spike
-result that contradicts a spec decision stops the dependent milestones and goes to the owner as a new record.
+**How each PR works.** One PR per heading below, whatever its size (owner's decision 25). Claude opens each PR with
+a v4-process D11 description, the high-risk categories and the pasted check output; the owner runs
+`goldilocks-review`, approves and merges. Spikes come first: a script under `spikes/S<n>/` and a written result
+under `changes/2026-11-25-workbench/spikes/`. A spike result that contradicts a spec decision stops the dependent
+milestones and goes to the owner as a new record.
 
 **Gates**: S1 before M2's model layer is final and before M6; S2 before M5; S2, S3 and S4 before M8; S5 before
 M11; M9 end to end on the replay tier before M10's first image; M18's parity before M19; goldilocks-dft deliveries

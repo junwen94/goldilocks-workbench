@@ -2,10 +2,10 @@
 
 A tool is Python: a function with a Pydantic input model and a return model (D10). The catalogue shows the model a
 tool's name and summary (D27, step 1), and a chosen tool's interface shows its input and return schemas (D27, step
-2). The version, side-effect class, output cap, tags, availability and examples stay with the framework
-(ToolUniverse's descriptor split, ``src/tooluniverse/base_tool.py:85-90`` @7bd560b, design only). Availability
-says why a tool cannot run here, as ChemGraph's runtime requirements do (``src/chemgraph/registry/tools.py:47-112``
-@dcb129e, design only).
+2). The version, side-effect class, output cap (``dispatch.caps``), tags, availability and examples stay with the
+framework (ToolUniverse's descriptor split, ``src/tooluniverse/base_tool.py:85-90`` @7bd560b, design only).
+Availability says why a tool cannot run here, as ChemGraph's runtime requirements do
+(``src/chemgraph/registry/tools.py:47-112`` @dcb129e, design only).
 
 An entry is checked when it is made, and every problem is reported at once:
 - the ID is ``source:name`` (hook 14), the source being the name of the tool's module;
@@ -17,7 +17,10 @@ An entry is checked when it is made, and every problem is reported at once:
   number whose unit is not ``1`` is a ``Value``, which carries an evidence kind (hook 7; plan, owner's decision 15),
   unless its unit marks it as operational, such as a job's wall time (owner's decision 16). The result is checked
   both as written, the schema the model reads, and as read back, so that a field that is text when written and a
-  number when read, such as a ``Decimal``, cannot avoid either rule.
+  number when read, such as a ``Decimal``, cannot avoid either rule;
+- the result is a JSON object with declared fields, and keeps none its schema does not declare (``extra='allow'``),
+  so that no number escapes the unit rule and the output cap (``dispatch.caps``) cuts what the schema describes;
+- the output cap lies between ``MINIMUM_CAP`` and budgets.toml's (D10).
 """
 
 from __future__ import annotations
@@ -33,9 +36,11 @@ from typing import Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from goldilocks_workbench.budgets import load_budgets
 from goldilocks_workbench.contracts.values import CARRIES_UNIT_KEY, DIMENSIONLESS, OPERATIONAL_KEY, UNIT_KEY
 from goldilocks_workbench.dispatch.arguments import ArgumentsRefused, check_arguments, hint_problems
-from goldilocks_workbench.registry.side_effects import SideEffect
+from goldilocks_workbench.dispatch.caps import MINIMUM_CAP
+from goldilocks_workbench.registry.side_effects import POLICIES, CatchUp, SideEffect
 
 TOOL_ID: Final = re.compile(r"[a-z][a-z0-9_]*:[a-z][a-z0-9_]*")
 VERSION: Final = re.compile(r"\d+\.\d+\.\d+")
@@ -113,7 +118,7 @@ class ToolSpec:
     examples: tuple[Example, ...]
     side_effect: SideEffect = SideEffect.UNDECLARED
     output_cap_tokens: int | None = None
-    """At most the cap in budgets.toml (D10); None takes that cap."""
+    """Between ``MINIMUM_CAP`` and the cap in budgets.toml (D10); None takes that cap."""
     tags: tuple[str, ...] = ()
     availability: Callable[[], Availability] = always_available
 
@@ -129,6 +134,16 @@ class ToolSpec:
     @property
     def name(self) -> str:
         return self.id.partition(":")[2]
+
+    @property
+    def output_cap(self) -> int:
+        """The most tokens of JSON a call returns to the model (D10), counted by the estimate (owner's decision 22)."""
+        return self.output_cap_tokens or load_budgets().tool_results.output_cap
+
+    @property
+    def runs_again_safely(self) -> bool:
+        """Whether calling the tool again repeats no effect: its catch-up is ``run_again``, a read-only tool's."""
+        return POLICIES[self.side_effect].catch_up is CatchUp.RUN_AGAIN
 
     @property
     def model_name(self) -> str:
@@ -198,6 +213,8 @@ def schema_problems(schema: Mapping[str, Any], *, role: str, arguments: bool) ->
                 problems.append(f"{where} is a number in {unit}; a result with a unit other than 1 is a Value")
         if arguments and "properties" in node and node.get("additionalProperties") is not False:
             problems.append(f"{where} does not refuse unknown keys (extra='forbid')")
+        if not arguments and "properties" in node and node.get("additionalProperties") is True:
+            problems.append(f"{where} keeps fields its schema does not declare (extra='allow')")
         if arguments and "discriminator" not in node and _unlabelled_choice(node, definitions):
             problems.append(f"{where} is a choice between objects with no label; make it a discriminated union")
         for name, child in node.get("properties", {}).items():
@@ -229,6 +246,11 @@ def _target(node: object, definitions: Mapping[str, Any]) -> Mapping[str, Any]:
     return node if isinstance(node, Mapping) else {}
 
 
+def _is_object(schema: Mapping[str, Any]) -> bool:
+    """Whether the schema, after its reference, is an object with declared fields."""
+    return isinstance(_target(schema, schema.get("$defs", {})).get("properties"), Mapping)
+
+
 def _is_number(node: Mapping[str, Any]) -> bool:
     types = node.get("type")
     if types in ("number", "integer") or (isinstance(types, list) and {"number", "integer"} & set(types)):
@@ -247,8 +269,9 @@ def _problems(spec: ToolSpec) -> list[str]:
         problems.append(f"the version {spec.version!r} is not MAJOR.MINOR.PATCH")
     if not spec.summary.strip() or "\n" in spec.summary:
         problems.append("the summary is not one non-empty line")
-    if spec.output_cap_tokens is not None and spec.output_cap_tokens <= 0:
-        problems.append("the output cap is not a positive number of tokens")
+    ceiling = load_budgets().tool_results.output_cap
+    if spec.output_cap_tokens is not None and not MINIMUM_CAP <= spec.output_cap_tokens <= ceiling:
+        problems.append(f"the output cap is not between {MINIMUM_CAP} tokens and budgets.toml's {ceiling}")
     problems += [
         f"the tag {tag!r} is not lower-case letters, digits and hyphens" for tag in spec.tags if not TAG.fullmatch(tag)
     ]
@@ -271,6 +294,8 @@ def _problems(spec: ToolSpec) -> list[str]:
             continue
         found = [p for schema in checked for p in schema_problems(schema, role=role, arguments=role == "input")]
         problems += list(dict.fromkeys(found))
+        if role == "result" and not _is_object(schemas[role]):
+            problems.append("the result is not a JSON object with fields (a RootModel, say)")
     if "input" in schemas:
         problems += [f"input field {problem}" for problem in hint_problems(spec.input_model)]
     if not spec.examples:

@@ -10,6 +10,13 @@ into finite JSON in one guarded step, so a null, a mistyped result, an instance 
 extra fields never reach the model (plan, M1: "null results refused"; D10: every number carries its unit). A result
 is read by alias and by name, and written by alias with its computed fields, as the return schema shows it.
 
+What the model gets fits an output cap (``dispatch.caps``; D10; owner's decision 22): a result over the tool's cap is
+cut to valid JSON, and the store the caller gives keeps the full result under a reference (``dispatch.store``); the
+``Outcome`` holds the full typed result either way. An envelope the tool raises or returns is held to the tool's cap,
+and the path's own envelopes (a refusal, an unavailable tool, a failure) to budgets.toml's, so that a refusal keeps
+its problems for the model's one rewrite whatever cap the tool declares. An envelope over its cap keeps its first
+problems.
+
 Two kinds of exception pass through untouched, because LangGraph needs them to pause and resume a run: its
 ``GraphBubbleUp`` family, which ``interrupt()`` raises, and the error it raises when an answer to a typed pause does
 not fit (``langgraph.errors.is_invalid_resume``; spike S4, item 4, ``changes/2026-11-25-workbench/spikes/
@@ -19,10 +26,11 @@ the path itself so that every runner of the tool gets it. When a paused run resu
 again from its start (S4): that is not a retry by this path, so a tool whose catch-up is not ``run_again`` must have
 no effect before its ``interrupt()`` (plan, owner's decision 21).
 
-On the asynchronous path a synchronous tool, and every availability check, runs in a worker thread, never on the
-event loop, which the server's stream shares (S4, items 1 and 5); the context, and so LangGraph's ``interrupt()``,
-goes with it. On the synchronous path an asynchronous tool runs on a loop of its own, as in a tool node's worker
-thread, and is refused only where an event loop is already running on the calling thread.
+On the asynchronous path a synchronous tool, every availability check, the arguments' checking, and the checking,
+cutting and keeping of a result or an error run in a worker thread, never on the event loop, which the server's
+stream shares (S4, items 1 and 5); the context, and so LangGraph's ``interrupt()``, goes with the tool. On the
+synchronous path an asynchronous tool runs on a loop of its own, as in a tool node's worker thread, and is refused
+only where an event loop is already running on the calling thread.
 
 The text of an unexpected exception is never passed on, to the model or to the log, since it may hold a secret,
 such as a key in a URL (REVIEW.md, security pass): the envelope and the log name the exception's type only. That
@@ -44,8 +52,11 @@ from typing import TYPE_CHECKING, Any, Final
 from langgraph.errors import GraphBubbleUp, is_invalid_resume
 from pydantic import BaseModel
 
+from goldilocks_workbench.budgets import load_budgets
 from goldilocks_workbench.contracts.errors import ErrorEnvelope, Problem, ToolFailure
 from goldilocks_workbench.dispatch.arguments import NAME_CUTOFF, ArgumentsRefused, check_arguments, refusal
+from goldilocks_workbench.dispatch.caps import cap_error, cap_result, dumps
+from goldilocks_workbench.dispatch.store import REFERENCE, ResultStore
 
 if TYPE_CHECKING:  # the registry imports dispatch.arguments, so these are for annotations only
     from goldilocks_workbench.registry.registry import Registry
@@ -57,12 +68,15 @@ GIVE_UP: Final = "Tell the user what happened; do not call this tool again with 
 
 @dataclass(frozen=True, slots=True)
 class Outcome:
-    """What a call gave: its typed result, or the envelope of its error, and the JSON the model gets."""
+    """What a call gave: its typed result, or the envelope of its error, and the JSON the model gets. If the result
+    was cut to fit the cap, ``truncated`` says so and ``full_result`` is the reference the store kept it under."""
 
     tool: ToolSpec
     content: str
     result: BaseModel | None = None
     error: ErrorEnvelope | None = None
+    truncated: bool = False
+    full_result: str | None = None
 
     def __post_init__(self) -> None:
         if (self.result is None) == (self.error is None):
@@ -70,13 +84,14 @@ class Outcome:
 
     @property
     def message(self) -> dict[str, Any]:
-        """``{"result": ...}`` or ``{"error": ...}``, the message the model gets."""
+        """``{"result": ...}``, with ``"truncated"`` when the cap cut it, or ``{"error": ...}``: the message the model
+        gets."""
         message: dict[str, Any] = json.loads(self.content)
         return message
 
 
-def dispatch(tool: ToolSpec, arguments: object, context: ToolContext) -> Outcome:
-    """Check the call and run the tool once, on this thread."""
+def dispatch(tool: ToolSpec, arguments: object, context: ToolContext, *, store: ResultStore) -> Outcome:
+    """Check the call and run the tool once, on this thread; ``store`` keeps a result the cap cuts."""
     stopped = _unavailable(tool)
     if stopped:
         return stopped
@@ -92,15 +107,15 @@ def dispatch(tool: ToolSpec, arguments: object, context: ToolContext) -> Outcome
             answer = asyncio.run(_awaited(answer))
     except Exception as error:
         return _caught(tool, error)
-    return _finish(tool, answer)
+    return _finish(tool, answer, store)
 
 
-async def adispatch(tool: ToolSpec, arguments: object, context: ToolContext) -> Outcome:
-    """Check the call and run the tool once, a synchronous tool in a worker thread."""
+async def adispatch(tool: ToolSpec, arguments: object, context: ToolContext, *, store: ResultStore) -> Outcome:
+    """Check the call and run the tool once, a synchronous tool in a worker thread; ``store`` as for ``dispatch``."""
     stopped = await asyncio.to_thread(_unavailable, tool)
     if stopped:
         return stopped
-    started = _checked(tool, arguments)
+    started = await asyncio.to_thread(_checked, tool, arguments)
     if isinstance(started, Outcome):
         return started
     try:
@@ -111,8 +126,8 @@ async def adispatch(tool: ToolSpec, arguments: object, context: ToolContext) -> 
             if inspect.isawaitable(answer):
                 answer = await answer
     except Exception as error:
-        return _caught(tool, error)
-    return _finish(tool, answer)
+        return await asyncio.to_thread(_caught, tool, error)
+    return await asyncio.to_thread(_finish, tool, answer, store)
 
 
 def unknown_tool(model_name: str, known: Iterable[str]) -> ErrorEnvelope:
@@ -135,21 +150,23 @@ def failure(kind: str, message: str) -> ErrorEnvelope:
     return ErrorEnvelope(kind=kind, retriable=False, message=message, next_steps=GIVE_UP)
 
 
-def envelope_content(envelope: ErrorEnvelope) -> str:
-    """The JSON the model gets for an error."""
-    return json.dumps(envelope.to_message(), ensure_ascii=False, separators=(",", ":"))
+def envelope_content(envelope: ErrorEnvelope, cap: int | None = None) -> str:
+    """The JSON the model gets for an error, within ``cap`` tokens (default: budgets.toml's output cap)."""
+    return cap_error(envelope.to_message(), load_budgets().tool_results.output_cap if cap is None else cap)
 
 
 def result_content(data: Any) -> str:
-    """The JSON the model gets for a result: compact, non-ASCII as it is, refusing numbers that are not finite."""
-    return json.dumps({"result": data}, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    """The JSON of a whole result: compact, non-ASCII as it is, refusing numbers that are not finite."""
+    return dumps({"result": data})
 
 
 class Dispatcher:
-    """The calls one form can make: its registry's tools, by the names the model calls them."""
+    """The calls one form can make: its registry's tools, by the names the model calls them, and the store that keeps
+    the results their caps cut."""
 
-    def __init__(self, registry: Registry) -> None:
+    def __init__(self, registry: Registry, store: ResultStore) -> None:
         self.registry = registry
+        self.store = store
         self._by_name: Mapping[str, ToolSpec] = {tool.model_name: tool for tool in registry.tools}
 
     def find(self, model_name: str) -> ToolSpec | ErrorEnvelope:
@@ -157,11 +174,11 @@ class Dispatcher:
 
     def call(self, model_name: str, arguments: object, context: ToolContext) -> Outcome | ErrorEnvelope:
         tool = self.find(model_name)
-        return tool if isinstance(tool, ErrorEnvelope) else dispatch(tool, arguments, context)
+        return tool if isinstance(tool, ErrorEnvelope) else dispatch(tool, arguments, context, store=self.store)
 
     async def acall(self, model_name: str, arguments: object, context: ToolContext) -> Outcome | ErrorEnvelope:
         tool = self.find(model_name)
-        return tool if isinstance(tool, ErrorEnvelope) else await adispatch(tool, arguments, context)
+        return tool if isinstance(tool, ErrorEnvelope) else await adispatch(tool, arguments, context, store=self.store)
 
 
 def _unavailable(tool: ToolSpec) -> Outcome | None:
@@ -203,14 +220,14 @@ def _pass_through(error: Exception) -> None:
 def _caught(tool: ToolSpec, error: Exception) -> Outcome:
     _pass_through(error)
     if isinstance(error, ToolFailure):
-        return Outcome(tool, envelope_content(error.envelope), error=error.envelope)
+        return Outcome(tool, envelope_content(error.envelope, tool.output_cap), error=error.envelope)
     LOG.warning("tool %s raised %s", tool.id, type(error).__name__)
     return _failed(tool, "tool_error", f"The tool failed with {type(error).__name__}.")
 
 
-def _finish(tool: ToolSpec, answer: object) -> Outcome:
+def _finish(tool: ToolSpec, answer: object, store: ResultStore) -> Outcome:
     if isinstance(answer, ErrorEnvelope):
-        return Outcome(tool, envelope_content(answer), error=answer)
+        return Outcome(tool, envelope_content(answer, tool.output_cap), error=answer)
     if answer is None:
         return _failed(tool, "no_result", "The tool returned nothing.")
     try:
@@ -220,12 +237,38 @@ def _finish(tool: ToolSpec, answer: object) -> Outcome:
             answer.model_dump(warnings=False, exclude_computed_fields=True) if isinstance(answer, BaseModel) else answer
         )
         result = tool.return_model.model_validate(data, by_alias=True, by_name=True)
-        content = result_content(result.model_dump(mode="json", by_alias=True))
+        dumped = result.model_dump(mode="json", by_alias=True)
+        content = result_content(dumped)
     except Exception as error:
         _pass_through(error)
         LOG.warning("tool %s returned a result that does not fit its return model (%s)", tool.id, type(error).__name__)
         return _failed(tool, "invalid_result", "The tool returned a result that does not match its return schema.")
-    return Outcome(tool, content, result=result)
+    try:
+        capped = cap_result(
+            dumped,
+            content,
+            schema=tool.return_schema,
+            cap=tool.output_cap,
+            run_again=tool.runs_again_safely,
+            keep=lambda: _kept(tool, content, store),
+        )
+    except Exception as error:
+        LOG.warning("the output cap of %s failed (%s)", tool.id, type(error).__name__)
+        return _failed(tool, "result_too_large", "The tool's result is over its output cap and could not be cut.")
+    return Outcome(tool, capped.content, result=result, truncated=capped.truncated, full_result=capped.full_result)
+
+
+def _kept(tool: ToolSpec, content: str, store: ResultStore) -> str | None:
+    """The reference the store keeps the full result under, or None if it failed."""
+    try:
+        reference = store.put(tool.id, content)
+    except Exception as error:
+        LOG.warning("the result store did not keep %s's result (%s)", tool.id, type(error).__name__)
+        return None
+    if not isinstance(reference, str) or not REFERENCE.fullmatch(reference):
+        LOG.warning("the result store gave %s's result a reference that is not usable", tool.id)
+        return None
+    return reference
 
 
 def _failed(tool: ToolSpec, kind: str, message: str) -> Outcome:
