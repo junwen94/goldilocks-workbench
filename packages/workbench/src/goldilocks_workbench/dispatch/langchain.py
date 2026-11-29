@@ -27,8 +27,9 @@ a synchronous graph uses only the synchronous one (langgraph-prebuilt 1.1.3).
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from contextvars import ContextVar
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
 from langchain_core.messages import ToolMessage
@@ -41,7 +42,7 @@ from langgraph.types import Command
 from goldilocks_workbench.contracts.errors import ErrorEnvelope
 from goldilocks_workbench.dispatch.call import Outcome, adispatch, dispatch, envelope_content, failure, unknown_tool
 from goldilocks_workbench.dispatch.store import ResultStore
-from goldilocks_workbench.registry.spec import ToolContext, ToolSpec
+from goldilocks_workbench.registry.spec import Form, ToolContext, ToolSpec
 
 if TYPE_CHECKING:
     from goldilocks_workbench.registry.registry import Registry
@@ -59,10 +60,20 @@ class RegistryTool(BaseTool):
 
     spec: ToolSpec
     store: ResultStore
+    form: Form | None = None
+    limits: Mapping[str, Any] = {}
 
-    def __init__(self, spec: ToolSpec, store: ResultStore) -> None:
+    def __init__(
+        self, spec: ToolSpec, store: ResultStore, *, form: Form | None = None, limits: Mapping[str, Any] | None = None
+    ) -> None:
         super().__init__(
-            name=spec.model_name, description=spec.summary, args_schema=spec.input_schema, spec=spec, store=store
+            name=spec.model_name,
+            description=spec.summary,
+            args_schema=spec.input_schema,
+            spec=spec,
+            store=store,
+            form=form,
+            limits=MappingProxyType(dict(limits or {})),
         )
 
     def run(self, *args: Any, **kwargs: Any) -> Any:
@@ -81,13 +92,14 @@ class RegistryTool(BaseTool):
 
     def _run(self, /, **arguments: Any) -> ToolMessage | str:
         call_id = _CALL_ID.get()
-        context = ToolContext(tool_call_id=call_id or "")
-        return self._answer(dispatch(self.spec, arguments, context, store=self.store), call_id)
+        return self._answer(dispatch(self.spec, arguments, self._context(call_id), store=self.store), call_id)
 
     async def _arun(self, /, **arguments: Any) -> ToolMessage | str:
         call_id = _CALL_ID.get()
-        context = ToolContext(tool_call_id=call_id or "")
-        return self._answer(await adispatch(self.spec, arguments, context, store=self.store), call_id)
+        return self._answer(await adispatch(self.spec, arguments, self._context(call_id), store=self.store), call_id)
+
+    def _context(self, call_id: str | None) -> ToolContext:
+        return ToolContext(tool_call_id=call_id or "", form=self.form, limits=self.limits)
 
     def _answer(self, outcome: Outcome, call_id: str | None) -> ToolMessage | str:
         if call_id is None:
@@ -96,10 +108,17 @@ class RegistryTool(BaseTool):
         return ToolMessage(content=outcome.content, tool_call_id=call_id, name=self.name, status=status)
 
 
-def langchain_tools(registry: Registry, store: ResultStore) -> list[RegistryTool]:
+def langchain_tools(registry: Registry, store: ResultStore, *, form: Form | None = None) -> list[RegistryTool]:
     """The registry's tools as LangChain tools, to bind to a model and run in a tool node; ``store`` keeps the results
-    their caps cut."""
-    return [RegistryTool(tool, store) for tool in registry.tools]
+    their caps cut. With a form, only the tools it offers, each told the form and the limits it sets on the tool's
+    module."""
+    if form is None:
+        return [RegistryTool(tool, store) for tool in registry.tools]
+    offered = registry.for_form(form)
+    return [
+        RegistryTool(tool, store, form=form, limits=offered.module_of(tool.id).limits.get(form, {}))
+        for tool in offered.tools
+    ]
 
 
 def guards(
@@ -127,12 +146,12 @@ def guards(
     return guard_tool_call, aguard_tool_call
 
 
-def tool_node(registry: Registry, store: ResultStore) -> ToolNode:
+def tool_node(registry: Registry, store: ResultStore, *, form: Form | None = None) -> ToolNode:
     """A tool node running the registry's tools behind the guards. It runs all calls of one message in one task, so
     on resume a sibling call that had finished runs again; create_agent and Deep Agents send each call as its own
     task (research for this PR, langgraph-prebuilt 1.1.3), and a runner with side-effecting tools must too (plan,
     owner's decision 21)."""
-    tools = langchain_tools(registry, store)
+    tools = langchain_tools(registry, store, form=form)
     sync_guard, async_guard = guards(tool.name for tool in tools)
     return ToolNode(tools, wrap_tool_call=sync_guard, awrap_tool_call=async_guard)
 

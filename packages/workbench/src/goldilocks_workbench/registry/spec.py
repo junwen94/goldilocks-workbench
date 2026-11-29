@@ -29,9 +29,10 @@ import hashlib
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import cached_property
+from types import MappingProxyType
 from typing import Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
@@ -95,9 +96,13 @@ class Example(BaseModel):
 
 @dataclass(frozen=True, slots=True)
 class ToolContext:
-    """What the dispatch path tells a tool about the call."""
+    """What the dispatch path tells a tool about the call: its ID, and the form it runs in with the limits that form
+    sets on the tool's module, such as Structure Builder's size limits in chat (ada D6; ``ToolModule.limits``). A tool
+    holds to its limits itself and refuses with a typed error naming the limit (plan, M3)."""
 
     tool_call_id: str
+    form: Form | None = None
+    limits: Mapping[str, JsonValue] = field(default_factory=lambda: MappingProxyType({}))
 
 
 ToolRun = Callable[[Any, ToolContext], object]
@@ -121,6 +126,9 @@ class ToolSpec:
     """Between ``MINIMUM_CAP`` and the cap in budgets.toml (D10); None takes that cap."""
     tags: tuple[str, ...] = ()
     availability: Callable[[], Availability] = always_available
+    forms: frozenset[Form] | None = None
+    """The forms that offer this tool, when fewer than its module's, such as DFT's bundle download in chat only (plan,
+    module table); None offers it wherever its module is offered."""
 
     def __post_init__(self) -> None:
         problems = _problems(self)
@@ -169,6 +177,7 @@ class ToolSpec:
             "side_effect": self.side_effect.value,
             "output_cap_tokens": self.output_cap_tokens,
             "tags": list(self.tags),
+            "forms": None if self.forms is None else sorted(self.forms),
             "input": self.input_schema,
             "return": self.return_schema,
             "examples": [example.model_dump(mode="json") for example in self.examples],
@@ -277,6 +286,8 @@ def _problems(spec: ToolSpec) -> list[str]:
     ]
     if len(set(spec.tags)) != len(spec.tags):
         problems.append("a tag is given twice")
+    if spec.forms is not None and not spec.forms:
+        problems.append("it names no form; leave forms out to offer it wherever its module is")
     schemas: dict[str, Mapping[str, Any]] = {}
     for role, model, attribute in (
         ("input", spec.input_model, "input_schema"),

@@ -3,6 +3,7 @@
 import hashlib
 import importlib.util
 import json
+import sys
 from pathlib import Path
 from types import ModuleType
 
@@ -22,6 +23,7 @@ def load() -> ModuleType:
     spec = importlib.util.spec_from_file_location("budgets_check", SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses look their module up here
     spec.loader.exec_module(module)
     return module
 
@@ -116,29 +118,83 @@ def words(text: str) -> int:
     return len(text.split())
 
 
+def module_with(name: str, package: str) -> object:
+    """A module with one tool, ``<name>:look``, offered by every form its package allows."""
+    from typing import Annotated
+
+    from pydantic import BaseModel, ConfigDict
+
+    from goldilocks_workbench.contracts import DIMENSIONLESS, Unit
+    from goldilocks_workbench.registry import Example, Form, ToolModule, ToolSpec
+
+    class Query(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        formula: str
+
+    class Found(BaseModel):
+        count: Annotated[int, Unit(DIMENSIONLESS)]
+
+    tool = ToolSpec(
+        id=f"{name}:look",
+        version="1.0.0",
+        summary="A tool for the tests.",
+        input_model=Query,
+        return_model=Found,
+        run=lambda args, context: Found(count=1),
+        examples=(Example(args={"formula": "Si"}, shows="a formula"),),
+    )
+    forms = frozenset(Form) if package == "goldilocks-workbench" else frozenset({Form.ADA})
+    return ToolModule(name, name.title(), package, forms, (tool,))
+
+
+def texts(**entries: str) -> list[object]:
+    return [CHECK.Text(budget.replace("__", "."), budget.replace("__", "."), text) for budget, text in entries.items()]
+
+
 def test_an_over_budget_prompt_or_skill_fails_and_one_at_its_budget_passes() -> None:
-    at_budget = {"prompts.system": "w " * 1500, "skills.description": "w " * 60}
+    at_budget = texts(prompts__system="w " * 1500, skills__description="w " * 60)
     assert CHECK.text_problems(at_budget, BUDGETS, words) == []
-    over = {"prompts.system": "w " * 1501, "skills.official_body": "w " * 2001, "prompts.nothing": "w"}
+    over = texts(prompts__system="w " * 1501, skills__official_body="w " * 2001, prompts__nothing="w")
     assert CHECK.text_problems(over, BUDGETS, words) == [
-        "prompts.system: 1501 tokens, over its budget of 1500",
-        "skills.official_body: 2001 tokens, over its budget of 2000",
-        "prompts.nothing: no budget has this name",
+        "prompts.system (prompts.system): 1501 tokens, over its budget of 1500",
+        "skills.official_body (skills.official_body): 2001 tokens, over its budget of 2000",
+        "prompts.nothing (prompts.nothing): no budget has this name",
     ]
 
 
 def test_a_catalogue_line_over_its_budget_fails() -> None:
     catalogue = "search: " + "w " * 10 + "\nrelax: " + "w " * 45
-    assert CHECK.text_problems({"prompts.catalogue": catalogue}, BUDGETS, words) == [
-        "prompts.catalogue: line 2 has 46 tokens, over its budget of 40"
+    entry = CHECK.Text("prompts.catalogue", "the chat catalogue", catalogue)
+    assert CHECK.text_problems([entry], BUDGETS, words) == [
+        "the chat catalogue (prompts.catalogue): line 2 has 46 tokens, over its budget of 40"
     ]
 
 
 def test_registered_texts_are_checked_by_check() -> None:
-    problems, _ = CHECK.check(
-        REPO, count=estimate_tokens, estimate=estimate_tokens, texts={"prompts.router": "w " * 4000}
-    )
-    assert "prompts.router: 8000 tokens, over its budget of 3000" in problems
+    entry = CHECK.Text("prompts.router", "a router prompt", "w " * 4000)
+    problems, _ = CHECK.check(REPO, count=estimate_tokens, estimate=estimate_tokens, texts=[entry])
+    assert "a router prompt (prompts.router): 8000 tokens, over its budget of 3000" in problems
+
+
+def test_every_form_s_catalogue_and_every_tool_s_interface_are_registered(monkeypatch: pytest.MonkeyPatch) -> None:
+    import goldilocks_ada.modules
+    import goldilocks_workbench.modules
+
+    shared, own = module_with("finder", "goldilocks-workbench"), module_with("queue", "goldilocks-ada")
+    monkeypatch.setattr(goldilocks_workbench.modules, "MODULES", (shared,))
+    monkeypatch.setattr(goldilocks_ada.modules, "MODULES", (own,))
+    for module in ("goldilocks_chat.modules", "goldilocks_agent.modules", "goldilocks_ada.modules"):
+        monkeypatch.setattr(f"{module}.SHARED", (shared,))
+    registered = CHECK.registered_texts()
+    labels = [(entry.budget, entry.label) for entry in registered]
+    assert labels == [
+        ("prompts.catalogue", "the chat catalogue"),
+        ("prompts.catalogue", "the agent catalogue"),
+        ("prompts.catalogue", "the ada catalogue"),
+        ("prompts.step_two", "finder:look's interface"),
+        ("prompts.step_two", "queue:look's interface"),
+    ]
+    assert registered[2].text == "finder_look: A tool for the tests.\nqueue_look: A tool for the tests."
 
 
 def test_the_corpus_is_the_same_on_every_run_and_holds_every_kind_of_text() -> None:

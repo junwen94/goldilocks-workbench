@@ -9,18 +9,22 @@ matsim-agents' capability registry (``src/matsim_agents/execution/capabilities.p
 
 A module may name only forms that can import its package, and a module offered to chat or Ada holds no tool those
 forms cannot run, so that a catalogue or profile made for a form from a registry of every module lists only what the
-form can offer.
+form can offer. A tool may be offered by fewer forms than its module, such as DFT's bundle download in chat only, and
+a module may set limits for a form, such as Structure Builder's size limits in chat (ada D6): both are declared here,
+on the module, so that adding a module changes no form (D6, D10).
 """
 
 from __future__ import annotations
 
+import dataclasses
 import difflib
+import json
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
-from typing import ClassVar, Final
+from typing import Any, ClassVar, Final
 
 from goldilocks_workbench.registry.side_effects import SideEffect
 from goldilocks_workbench.registry.spec import Form, RegistryError, ToolSpec
@@ -49,6 +53,7 @@ NOT_IN_LIGHT_FORMS: Final[Mapping[SideEffect, str]] = MappingProxyType(
 )
 """Side-effect classes that a module offered to chat or Ada may not hold, with the reason."""
 MODULE_NAME: Final = re.compile(r"[a-z][a-z0-9_]*")
+LIMIT_NAME: Final = re.compile(r"[a-z][a-z0-9_]*")
 
 
 class Origin(StrEnum):
@@ -70,10 +75,14 @@ class ToolModule:
     """The package of this repository that defines it."""
     forms: frozenset[Form]
     tools: tuple[ToolSpec, ...]
+    limits: Mapping[Form, Mapping[str, Any]] = field(default_factory=dict)
+    """Limits a form sets on this module's tools, by name, as JSON values, such as chat's ``max_atoms``; the dispatch
+    path hands them to each call (``ToolContext.limits``)."""
     origin: ClassVar[Origin] = Origin.OFFICIAL
     """Every tool module is official: tool groups are modules in this repository (D10)."""
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "limits", _frozen_limits(self.limits))
         problems: list[str] = []
         if not MODULE_NAME.fullmatch(self.name):
             problems.append("the name is not lower-case letters, digits and underscores")
@@ -87,12 +96,15 @@ class ToolModule:
             problems.append(f"{outside} cannot import {self.package}, so cannot offer it")
         if not self.forms:
             problems.append("no form offers it")
-        light = " and ".join(sorted(self.forms & LIGHT_FORMS))
-        problems += [
-            f"{tool.id} is {tool.side_effect.value}, which {light} cannot offer: {reason}"
-            for tool in self.tools
-            if light and (reason := NOT_IN_LIGHT_FORMS.get(tool.side_effect))
-        ]
+        for tool in self.tools:
+            if tool.forms is not None and not tool.forms <= self.forms:
+                outside = " and ".join(sorted(tool.forms - self.forms))
+                problems.append(f"{tool.id} names {outside}, which does not offer its module")
+            light = " and ".join(sorted(self.forms_of(tool) & LIGHT_FORMS))
+            reason = NOT_IN_LIGHT_FORMS.get(tool.side_effect)
+            if light and reason:
+                problems.append(f"{tool.id} is {tool.side_effect.value}, which {light} cannot offer: {reason}")
+        problems += _limit_problems(self.limits, self.forms)
         if not self.tools:
             problems.append("it has no tools")
         problems += [f"{tool.id} is not named '{self.name}:...'" for tool in self.tools if tool.source != self.name]
@@ -100,6 +112,40 @@ class ToolModule:
         problems += [f"{tool_id} is given twice" for tool_id in sorted({i for i in ids if ids.count(i) > 1})]
         if problems:
             raise RegistryError([f"module {self.name}: {problem}" for problem in problems])
+
+    def forms_of(self, tool: ToolSpec) -> frozenset[Form]:
+        """The forms that offer the tool: its own, or else its module's."""
+        return self.forms if tool.forms is None else tool.forms & self.forms
+
+    def for_form(self, form: Form) -> ToolModule | None:
+        """The module as the form offers it: only the tools the form offers, or None if it offers none."""
+        if form not in self.forms:
+            return None
+        tools = tuple(tool for tool in self.tools if form in self.forms_of(tool))
+        if not tools:
+            return None
+        return self if tools == self.tools else dataclasses.replace(self, tools=tools)
+
+
+def _frozen_limits(limits: Mapping[Form, Mapping[str, Any]]) -> Mapping[Form, Mapping[str, Any]]:
+    return MappingProxyType({form: MappingProxyType(dict(values)) for form, values in limits.items()})
+
+
+def _limit_problems(limits: Mapping[Form, Mapping[str, Any]], forms: frozenset[Form]) -> list[str]:
+    problems: list[str] = []
+    for form, values in limits.items():
+        if form not in forms:
+            problems.append(f"it sets limits for {form}, which does not offer it")
+        problems += [
+            f"the limit {name!r} is not lower-case letters, digits and underscores"
+            for name in values
+            if not (isinstance(name, str) and LIMIT_NAME.fullmatch(name))
+        ]
+        try:
+            json.dumps(dict(values), allow_nan=False)
+        except (TypeError, ValueError):
+            problems.append(f"the limits for {form} are not JSON values")
+    return problems
 
 
 class Registry:
@@ -151,5 +197,6 @@ class Registry:
         return self._module_of[tool_id]
 
     def for_form(self, form: Form) -> Registry:
-        """The registry of the modules this form offers (D3, D12)."""
-        return Registry(module for module in self._modules.values() if form in module.forms)
+        """The registry of the modules and tools this form offers (D3, D12)."""
+        offered = (module.for_form(form) for module in self._modules.values())
+        return Registry(module for module in offered if module is not None)
