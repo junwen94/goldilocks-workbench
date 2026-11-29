@@ -1,11 +1,11 @@
 """Where a result the output cap cut is kept whole (plan, M1: "valid-JSON output caps with a pointer to the full
 result"; D10).
 
-D10 keeps full results in AiiDA or the task's folder. Chat and Ada have neither, and where they keep them is not
-decided yet, so the dispatch path takes any ``ResultStore`` and every runner must give one. ``MemoryStore`` keeps
-results in the process's memory, where nothing reads them yet; a store for the task's folder comes with the agent's
-tasks. A reference names its content, so the same result kept twice, as when a paused run resumes and its tool runs
-again (owner's decision 21), gets the same reference.
+D10 keeps full results in AiiDA or the task's folder. Chat and Ada have neither, so until their own milestones
+decide, they keep them in a ``MemoryStore``, in the process's memory, where nothing reads them yet (plan, owner's
+decision 24). The dispatch path takes any ``ResultStore``, and every runner must give one; a store for the task's
+folder comes with the agent's tasks. A reference names its content, so the same result kept twice, as when a paused
+run resumes and its tool runs again (owner's decision 21), gets the same reference.
 """
 
 from __future__ import annotations

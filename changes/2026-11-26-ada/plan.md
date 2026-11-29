@@ -121,8 +121,8 @@ AGENTS.md  REVIEW.md  README.md                    rule 4 covers Ada; high-risk 
 
 ## Order of work
 
-**How each PR works.** As in the workbench plan: one PR per heading, each under ~800 changed lines excluding
-generated files; a v4-process D11 description with high-risk categories and the pasted check output; the owner runs
+**How each PR works.** As in the workbench plan: one PR per heading, whatever its size (workbench plan, owner's
+decision 25); a v4-process D11 description with high-risk categories and the pasted check output; the owner runs
 `goldilocks-review`, approves and merges. A spike result that contradicts a spec decision stops the dependent
 milestones and goes to the owner as a new record.
 
