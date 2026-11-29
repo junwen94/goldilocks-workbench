@@ -10,9 +10,10 @@ check (langchain-core 1.8.5, ``tools/base.py:817-819``).
 The tool learns its call's ID from ``run``/``arun``, whose ``tool_call_id`` keyword ``invoke``/``ainvoke`` fill from
 the ToolCall (``tools/base.py:1023, 1151, 1353-1388``), and keeps it in a context variable that LangChain copies into
 ``_run``/``_arun``. ``_run`` takes the arguments only, so LangChain injects nothing into them, and an argument the
-model names ``tool_call_id``, ``config``, ``run_manager`` or ``callbacks`` is refused as unknown. The answer is a
-ToolMessage the dispatch path builds itself, with the call's ID, the tool's name and ``status="error"`` for every
-envelope.
+model names ``tool_call_id``, ``config``, ``run_manager`` or ``callbacks`` is refused as unknown; ``self`` is
+positional-only, so an argument named ``self`` is refused as unknown too, instead of raising a ``TypeError``. The
+answer is a ToolMessage the dispatch path builds itself, with the call's ID, the tool's name and ``status="error"``
+for every envelope.
 
 The guard (``guard_tool_call``, ``aguard_tool_call``) wraps a tool node's calls: it answers a call to a tool the node
 does not have with the envelope and the closest name, instead of the node's own text, and turns an exception from a
@@ -73,11 +74,11 @@ class RegistryTool(BaseTool):
         finally:
             _CALL_ID.reset(token)
 
-    def _run(self, **arguments: Any) -> ToolMessage | str:
+    def _run(self, /, **arguments: Any) -> ToolMessage | str:
         call_id = _CALL_ID.get()
         return self._answer(dispatch(self.spec, arguments, ToolContext(tool_call_id=call_id or "")), call_id)
 
-    async def _arun(self, **arguments: Any) -> ToolMessage | str:
+    async def _arun(self, /, **arguments: Any) -> ToolMessage | str:
         call_id = _CALL_ID.get()
         return self._answer(await adispatch(self.spec, arguments, ToolContext(tool_call_id=call_id or "")), call_id)
 

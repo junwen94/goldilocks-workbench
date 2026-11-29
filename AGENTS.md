@@ -45,7 +45,7 @@ uv sync --locked --all-packages: ok
 ruff check: ok
 ruff format --check: ok
 mypy (strict): ok
-pytest: ok (647 passed)
+pytest: ok (652 passed)
 
 == import boundary (tools/checks/import_boundary.py)
 import-boundary: ok (28 files)
@@ -87,7 +87,9 @@ check.
 - **Issues are the inbox (v4-process D13).** `intent.md` is the record of what is wanted. Issues are opened on
   `junwen94/goldilocks-workbench`, where the work happens. Name it in `gh` commands (`-R`): without a default, a
   checkout with an `upstream` remote resolves to `ddmms/goldilocks-workbench`.
-- **Reasons.** Never supply a reason the owner did not give. Write "no reason recorded".
+- **Reasons.** Never supply a reason the owner did not give. Write "no reason recorded". A reason of Claude's
+  is attributed as such: "Claude's reason, chosen by the owner: …. No reason of the owner's recorded." Never
+  follow "no reason recorded" with a reason that names no one.
 - **Premises.** When a decision changes a fact, find the accepted decisions that rest on it, in their reason
   or in a premise their text states ("which run on shared network servers"). For each, the new record says
   whether it still holds, and on whose reason. Never carry such a decision over unchecked.
@@ -108,6 +110,11 @@ Why: <why>
 
 Written by an agent on behalf of the owner.
 ```
+
+Keep the description true to the diff. When a later commit, a merge included, adds to the PR, update the
+description: What lists everything the diff changes, every decision a change record gains included; its counts
+match the check; and nothing out of date stays (a merged PR it was stacked on, one commit named as the whole
+change).
 
 High-risk categories (v4-process D17): 1 physics, 2 external contracts, 3 security and deployment, 4 the
 process's own guardrails, 5 user data. `REVIEW.md` lists this repository's paths. Paste the check's output in

@@ -233,10 +233,10 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
         not touched.
 19. A registry tool's arguments: the Pydantic model defines and checks them; LangChain gets their JSON schema
     (2026-11-29). Proposed by Claude in the conversation, chosen by the owner, who answered Claude's explanation with
-    "ok" (the owner's word, in English; Claude reads it as agreement). No reason recorded. A registry tool is a
-    LangChain tool whose `args_schema` is its input model's JSON schema as a dict, and the dispatch path checks the
-    arguments with the input model (`check_arguments`), so LangChain neither validates first, in its lax mode, nor
-    answers a slip in its own words.
+    "ok" (the owner's word, in English; Claude reads it as agreement). A registry tool is a LangChain tool whose
+    `args_schema` is its input model's JSON schema as a dict, and the dispatch path checks the arguments with the
+    input model (`check_arguments`). Claude's reason, chosen by the owner: LangChain then neither validates first, in
+    its lax mode, nor answers a slip in its own words. No reason of the owner's recorded.
     - Premises (AGENTS.md):
       - D10 still holds, on the owner's reason and on the amendments Claude proposed, to which the owner did not
         object: tools are Python, LangChain tools with Pydantic arguments, and there are no pure-JSON tool descriptors,
