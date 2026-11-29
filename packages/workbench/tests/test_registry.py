@@ -155,6 +155,27 @@ def test_a_tool_needs_examples_with_valid_arguments() -> None:
     assert has(problems_of(examples=(bad,)), "example 1 (a limit of zero) is not valid: limit:")
 
 
+def test_examples_pass_the_same_check_as_a_live_call() -> None:
+    assert make(examples=(Example(args={"formula": "GaAs", "limit": "5"}, shows="a limit sent as text"),))
+    wrong = Example(args={"query": "GaAs"}, shows="a wrong name")
+    expected = "example 1 (a wrong name) is not valid: query: unknown argument; formula: required argument missing"
+    assert has(problems_of(examples=(wrong,)), expected)
+
+
+def test_a_hint_in_the_input_that_can_never_fire_is_refused() -> None:
+    from goldilocks_workbench.contracts.hints import ValueHints
+
+    class Kind(StrEnum):
+        GAUSSIAN = "gaussian"
+
+    class Hinted(BaseModel):
+        model_config = FORBID
+        kind: Annotated[Kind, ValueHints({"cold": "marzari-vanderbilt"})] = Kind.GAUSSIAN
+
+    found = problems_of(input_model=Hinted, examples=(Example(args={}, shows="the default"),))
+    assert has(found, "input field kind: the value hint names 'marzari-vanderbilt', which is not an allowed value")
+
+
 def test_examples_are_checked_as_the_json_the_model_sends() -> None:
     class Kind(StrEnum):
         GAUSSIAN = "gaussian"
