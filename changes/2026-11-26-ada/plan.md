@@ -147,7 +147,8 @@ goldilocks-ada --no-dev`; the check ends `check: all passed` on Linux and macOS.
 **S10: the Ada platform** (gates A4, A5; the owner runs it; ada D2.3). A script under `spikes/S10/` that prints only
 generic facts and exit codes, opens no key file and prints no secret; host names, accounts and paths stay in the
 owner's copy and in ddmms/goldilocks (`AGENTS.md`, rule 8). It answers:
-1. *One user per VM*: whether the VM persists between logins and is used by one person; CPU, memory, disk; OS and
+1. *One user per VM*: whether the VM persists between logins and is used by one person; CPU, memory, disk (beside
+   the model, goldilocks-dft's mMACE ranking needs 4.3 to 6.3 GB; workbench plan, owner's decision 28); OS and
    architecture.
 2. *How SCARF is reached*: whether `sbatch`, `squeue`, `sacct`, `scancel` run on the VM against SCARF; otherwise
    whether `ssh -o BatchMode=yes <host> true` succeeds with the VM's own configuration, and the remote login shell;
@@ -180,7 +181,8 @@ restart; text typed at a pending card is a rejection (M2's rule); `light_env.py 
 
 **A2: Ada's server, profile and app, without SCARF** (categories 2, 3). `goldilocks-ada serve` on M2's server kit
 and security model; `config.py`; Ada's profile (Find in Databases, DFT limited to the tasks above, Structure Builder
-without limits, Post Analysis once A3 lands); `frontend/apps/ada` from M4's packages. Implements ada D7, ada D10.
+without limits, Post Analysis once A3 lands; whether it offers goldilocks-dft's mMACE ranking, given as advice, is
+decided here, against the VM's memory; workbench plan, owner's decision 28); `frontend/apps/ada` from M4's packages. Implements ada D7, ada D10.
 Proof: Playwright smoke on the recorded-reply model (search, structure, DFT settings, bundle); no shell tool in Ada's
 registry. Waits on M3, M4.
 
@@ -315,6 +317,6 @@ tests, record their arguments and keep job states in a JSON file, so A4's tests 
 | ada D11.2, Post Analysis in chat | not in chat's first profile: chat runs no jobs, so it has no results to analyse | no |
 | ada D11, known costs | the shared package's planned dependencies plus `defusedxml`; heavier ones in an `analysis` extra | no |
 | Open: how Ada reads fetched results | a QE reader in the shared package (A3) | decided (owner's answer 2) |
-| Open: Ada's model; where goldilocks-dft runs for Ada | the owner decides after S10; A5 writes it here. A goldilocks-dft shared among users needs authentication that its first version lacks (dft D19) | yes, after S10 |
+| Open: Ada's model; where goldilocks-dft runs for Ada | the owner decides after S10; A5 writes it here. A goldilocks-dft shared among users needs authentication that its first version lacks (dft D19), and its mMACE ranking needs 4.3 to 6.3 GB (owner's decision 28) | yes, after S10 |
 | Open: how the app is reached in a VM | S10 item 4; A5 | after S10 |
 | Order | A0 now; A1 to A5 after M4, before M5 | decided (ada D1; owner's answer 1) |
