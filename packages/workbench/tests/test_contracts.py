@@ -10,6 +10,7 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from goldilocks_workbench.contracts import (
+    OPERATIONAL_KEY,
     UNIT_KEY,
     ErrorEnvelope,
     EvidenceKind,
@@ -92,6 +93,16 @@ def test_the_unit_marker_puts_the_unit_in_the_schema() -> None:
     assert properties["gap"] == {"$ref": "#/$defs/Value", UNIT_KEY: "eV"}
     assert properties["previous_gap"]["anyOf"][0][UNIT_KEY] == "eV"
     assert properties["gaps"][UNIT_KEY] == "eV"
+
+
+def test_an_operational_unit_is_marked_in_the_schema() -> None:
+    class Job(BaseModel):
+        wall_time: Annotated[float, Unit("h", operational=True)]
+        energy: Annotated[float, Unit("eV")]
+
+    properties = Job.model_json_schema()["properties"]
+    assert properties["wall_time"][UNIT_KEY] == "h" and properties["wall_time"][OPERATIONAL_KEY] is True
+    assert OPERATIONAL_KEY not in properties["energy"]
 
 
 def test_values_in_the_declared_unit_pass_alone_and_in_containers() -> None:

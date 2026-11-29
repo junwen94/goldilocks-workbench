@@ -37,6 +37,8 @@ UNIT_KEY: Final = "x-unit"
 """The JSON-schema key that holds a field's unit."""
 CARRIES_UNIT_KEY: Final = "x-carries-unit"
 """The JSON-schema key that marks a record holding its own unit, such as ``Value``."""
+OPERATIONAL_KEY: Final = "x-operational"
+"""The JSON-schema key that marks a quantity about running the work, not about the material (``Unit``)."""
 UNIT_PATTERN: Final = r"[!-~]{1,32}"
 """A unit symbol: 1 to 32 printable ASCII characters, no spaces."""
 
@@ -116,9 +118,14 @@ def _units_of(item: object) -> list[str]:
 
 @dataclass(frozen=True, slots=True)
 class Unit:
-    """Declares a field's unit: ``Annotated[float, Unit("Ry")]`` or ``Annotated[Value, Unit("eV")]``."""
+    """Declares a field's unit: ``Annotated[float, Unit("Ry")]`` or ``Annotated[Value, Unit("eV")]``.
+
+    ``operational=True`` marks a quantity about running the work rather than about the material, such as a job's wall
+    time, core-hours or memory: no evidence kind fits it, so a result may hold it as a plain number with its unit
+    (plan, owner's decision 16)."""
 
     symbol: str
+    operational: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.symbol, str) or not re.fullmatch(UNIT_PATTERN, self.symbol):
@@ -138,4 +145,7 @@ class Unit:
     def __get_pydantic_json_schema__(
         self, schema: core_schema.CoreSchema, handler: GetJsonSchemaHandler
     ) -> JsonSchemaValue:
-        return {**handler(schema), UNIT_KEY: self.symbol}
+        marks: dict[str, Any] = {UNIT_KEY: self.symbol}
+        if self.operational:
+            marks[OPERATIONAL_KEY] = True
+        return {**handler(schema), **marks}

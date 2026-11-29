@@ -188,6 +188,18 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
         model's tokenizer; only the run-time count of the output cap is an estimate.
       - D20 and D21 still hold, on the owner's call (D20) and on Claude's reasons, chosen by the owner (D21): nothing
         shipped changes, since only the check fetches the tokenizer.
+16. Operational quantities (2026-11-29). Proposed by Claude on #29, chosen by the owner: "OK." (Translated from
+    Chinese by Claude.) No reason recorded. A result number about running the work rather than about the material,
+    such as a job's wall time, core-hours or memory, declares its unit with `operational=True` and may stay a plain
+    number with that unit, since no evidence kind fits it: decision 15's rule that a result number whose unit is not
+    `1` is a Value does not apply to it. It still declares its unit (D10), and review watches the mark for misuse.
+    - Premises (AGENTS.md):
+      - Decision 15's rule on results still holds for every other result number, on the owner's choice (no reason
+        recorded).
+      - D10 still holds, on the owner's reason and on the amendments Claude proposed, to which the owner did not
+        object: every number a tool returns carries its unit.
+      - Hook 7 ("every result value carries an evidence kind") still holds, on Claude's reading that an operational
+        quantity is not a value of the material; the roadmap records no reason for its hooks.
 
 **Not in the first version**
 - Adaptive selection and streaming funnels (D8).

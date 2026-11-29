@@ -4,6 +4,7 @@ from goldilocks_workbench.contracts.errors import INVALID_ARGUMENTS, ErrorEnvelo
 from goldilocks_workbench.contracts.values import (
     CARRIES_UNIT_KEY,
     DIMENSIONLESS,
+    OPERATIONAL_KEY,
     UNIT_KEY,
     UNIT_PATTERN,
     EvidenceKind,
@@ -16,6 +17,7 @@ __all__ = [
     "CARRIES_UNIT_KEY",
     "DIMENSIONLESS",
     "INVALID_ARGUMENTS",
+    "OPERATIONAL_KEY",
     "UNIT_KEY",
     "UNIT_PATTERN",
     "ErrorEnvelope",
