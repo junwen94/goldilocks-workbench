@@ -19,6 +19,7 @@ from goldilocks_workbench.contracts import (
     Unit,
     Value,
 )
+from goldilocks_workbench.contracts.values import CARRIES_UNIT_KEY
 
 
 def ev(number: float, unit: str = "eV") -> Value:
@@ -78,6 +79,8 @@ def test_model_facing_descriptions_name_no_records() -> None:
 
 
 class _Result(BaseModel):
+    # ``cutoff`` stands for a plain number as a tool's argument would hold it; in a tool's result a number in Ry is a
+    # Value (owner's decision 15).
     gap: Annotated[Value, Unit("eV")]
     cutoff: Annotated[float, Unit("Ry")]
     previous_gap: Annotated[Value, Unit("eV")] | None = None
@@ -114,6 +117,31 @@ def test_a_value_in_another_unit_is_refused_not_converted(field: dict[str, objec
     fields: dict[str, object] = {"gap": ev(1.1), "cutoff": 60} | field
     with pytest.raises(ValidationError, match="expected values in eV, got one in meV"):
         _Result.model_validate(fields)
+
+
+class _Sets(BaseModel):
+    as_set: Annotated[set[Value], Unit("eV")] = set()
+    as_frozenset: Annotated[frozenset[Value], Unit("eV")] = frozenset()
+    spread: Annotated[Uncertainty | None, Unit("eV")] = None
+
+
+@pytest.mark.parametrize("field", ["as_set", "as_frozenset"])
+def test_a_set_of_values_is_held_to_the_declared_unit(field: str) -> None:
+    assert len(getattr(_Sets.model_validate({field: {ev(1.0), ev(1.2)}}), field)) == 2
+    with pytest.raises(ValidationError, match="expected values in eV, got one in meV"):
+        _Sets.model_validate({field: {ev(1.0), ev(1100, "meV")}})
+
+
+def test_an_uncertainty_alone_is_held_to_the_declared_unit_like_a_value() -> None:
+    assert _Sets(spread=Uncertainty(number=0.1, unit="eV", covers="fit")).spread is not None
+    with pytest.raises(ValidationError, match="expected values in eV, got one in meV"):
+        _Sets(spread=Uncertainty(number=5, unit="meV", covers="fit"))
+
+
+def test_records_that_hold_their_own_unit_are_marked_in_the_schema() -> None:
+    assert Value.model_json_schema()[CARRIES_UNIT_KEY] is True
+    assert Uncertainty.model_json_schema()[CARRIES_UNIT_KEY] is True
+    assert CARRIES_UNIT_KEY not in Problem.model_json_schema()
 
 
 def test_without_a_message_the_envelope_has_exactly_the_shape_s1a_measured() -> None:
