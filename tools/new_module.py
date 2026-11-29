@@ -27,7 +27,8 @@ NAME = re.compile(r"[a-z][a-z0-9_]*")
 FORMS = ("chat", "agent", "ada")
 WIDTH = 120
 TITLE_LIMIT = 60
-MODEL_NAME_LIMIT = 64
+NAME_LIMIT = 28
+"""The longest module name: the package list's import of the module stays within one line."""
 
 
 @dataclass(frozen=True)
@@ -114,10 +115,11 @@ MODULE = ToolModule(
 )
 '''
 
-TEST = '''"""{title}: the module registers, and its examples pass the offline gate (plan, M1; D10).
+TEST = '''"""{title}: the module's test.
 
-The gate runs each example as the check does: through a tool node, in its form with its limits, its pauses answered,
-inside the module's stand-ins, with the network and programs blocked.
+The module registers, and its examples pass the offline gate (plan, M1; D10), which runs each example as the check
+does: through a tool node, in its form with its limits, its pauses answered, inside the module's stand-ins, with the
+network and programs blocked.
 """
 
 import importlib.util
@@ -160,8 +162,8 @@ def plan(root: Path, package_key: str, name: str, title: str, forms: Sequence[st
     package = PACKAGES[package_key]
     if not NAME.fullmatch(name) or keyword.iskeyword(name):
         raise ValueError(f"the name is lower-case letters, digits and underscores, and not a Python keyword: {name!r}")
-    if len(f"{name}_describe") > MODEL_NAME_LIMIT:
-        raise ValueError(f"the name is too long: its tools' model names would pass {MODEL_NAME_LIMIT} characters")
+    if len(name) > NAME_LIMIT:
+        raise ValueError(f"the name is too long: at most {NAME_LIMIT} characters")
     if name in taken_names(root):
         raise ValueError(f"{name!r} is already used by a module or a file where a package keeps its modules")
     printable = title.isprintable() and title.strip() == title
@@ -185,12 +187,16 @@ def plan(root: Path, package_key: str, name: str, title: str, forms: Sequence[st
         "list_import": f"{package.import_name}.modules",
     }
     list_file = source / package.list_module
-    return {
+    files = {
         folder / "__init__.py": INIT.format(**values),
         folder / "tools.py": TOOLS.format(**values),
         test: TEST.format(**values),
         list_file: with_entry(list_file.read_text(encoding="utf-8"), module_import, name),
     }
+    long_lines = [path.name for path, text in files.items() if any(len(line) > WIDTH for line in text.splitlines())]
+    if long_lines:
+        raise ValueError(f"the name or title makes a line of {', '.join(long_lines)} longer than {WIDTH} characters")
+    return files
 
 
 def with_entry(text: str, module_import: str, name: str) -> str:

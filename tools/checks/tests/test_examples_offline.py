@@ -6,7 +6,7 @@ import socket
 import subprocess
 import sys
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
@@ -365,3 +365,41 @@ def test_stand_ins_and_the_tool_see_the_same_scratch_folder() -> None:
 def test_a_failure_names_what_the_gate_blocked() -> None:
     found = problems(tool("lookup", looks_up))
     assert found[0].endswith("(the gate blocked the network (gethostbyname))")
+
+
+def test_the_allowance_finds_programs_as_the_child_will(tmp_path: Path) -> None:
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    fake = folder / "ls"
+    fake.write_text("#!/bin/sh\necho fake\n")
+    fake.chmod(0o755)
+    path = os.environ["PATH"]
+    os.environ["PATH"] = f"{folder}{os.pathsep}{path}"
+    try:
+        with GATE.no_programs({fake.resolve()}):
+            assert subprocess.run(["ls"], capture_output=True, text=True, check=True).stdout == "fake\n"
+            calls: list[Callable[[], object]] = [
+                lambda: subprocess.run(["ls", "/"], env={}, capture_output=True, check=False),
+                lambda: subprocess.run(["ls", "/"], env={"LANG": "C"}, capture_output=True, check=False),
+                lambda: subprocess.run(["./ls"], cwd="/bin", capture_output=True, check=False),
+                lambda: subprocess.run(["bin/ls"], cwd="/", capture_output=True, check=False),
+            ]
+            for call in calls:
+                with pytest.raises(OSError, match="starting a program is blocked"):
+                    call()
+    finally:
+        os.environ["PATH"] = path
+
+
+def doubled(number: int) -> int:
+    return number * 2
+
+
+def test_multiprocessing_s_spawn_is_blocked_too() -> None:
+    import _posixsubprocess
+    import multiprocessing
+
+    real = _posixsubprocess.fork_exec
+    with GATE.no_programs(set()), pytest.raises(OSError, match="starting a program is blocked"):
+        multiprocessing.get_context("spawn").Process(target=doubled, args=(1,)).start()
+    assert _posixsubprocess.fork_exec is real

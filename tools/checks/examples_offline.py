@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import importlib
 import inspect
 import json
 import os
@@ -35,6 +36,11 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Any
+
+try:
+    _posixsubprocess: Any = importlib.import_module("_posixsubprocess")
+except ImportError:  # not on Windows
+    _posixsubprocess = None
 
 BLOCKED = "the network is blocked in the offline examples gate"
 NO_PROGRAMS = "starting a program is blocked in the offline examples gate"
@@ -109,9 +115,9 @@ def no_network() -> Iterator[None]:
 
 @contextmanager
 def no_programs(allowed: set[Path]) -> Iterator[None]:
-    """Refuse to start a program, by subprocess (asyncio's included), ``os.system``, the spawn and exec functions, as
-    long as the block lasts; a subprocess whose program resolves to a path in ``allowed``, which the stand-ins named,
-    without a shell, still starts."""
+    """Refuse to start a program, by subprocess (asyncio's included), ``os.system``, the spawn and exec functions and
+    multiprocessing's spawn, as long as the block lasts; a subprocess whose program resolves, as the child would find
+    it, to a path in ``allowed``, which the stand-ins named, without a shell, still starts."""
     real_child = subprocess.Popen._execute_child  # type: ignore[attr-defined]
     signature = inspect.signature(real_child)
     names = ("system", "posix_spawn", "posix_spawnp", "spawnv", "spawnve", "spawnvp", "spawnvpe", "execv", "execve")
@@ -120,11 +126,11 @@ def no_programs(allowed: set[Path]) -> Iterator[None]:
     def child(self: Any, *args: Any, **kwargs: Any) -> Any:
         bound = signature.bind(self, *args, **kwargs)
         command, executable = bound.arguments["args"], bound.arguments.get("executable")
-        shell, env = bound.arguments.get("shell", False), bound.arguments.get("env")
+        shell, env, cwd = bound.arguments.get("shell", False), bound.arguments.get("env"), bound.arguments.get("cwd")
         program = executable or (command if isinstance(command, str | bytes | os.PathLike) else command[0])
         program = os.fsdecode(program)
-        found = program if os.sep in program else shutil.which(program, path=(env or os.environ).get("PATH"))
-        if not shell and found is not None and Path(found).resolve() in allowed:
+        found = _as_the_child_finds(program, env, cwd)
+        if not shell and found is not None and found.resolve() in allowed:
             return real_child(self, *args, **kwargs)
         BLOCKED_ATTEMPTS.append(f"a program ({program})")
         raise OSError(NO_PROGRAMS)
@@ -139,12 +145,30 @@ def no_programs(allowed: set[Path]) -> Iterator[None]:
     subprocess.Popen._execute_child = child  # type: ignore[attr-defined]
     for name, _ in real:
         setattr(os, name, refusing(name))
+    # multiprocessing's spawn and forkserver start Python through _posixsubprocess directly; subprocess keeps its own
+    # reference, taken at import, so the stand-ins' programs still start.
+    real_fork_exec = getattr(_posixsubprocess, "fork_exec", None) if _posixsubprocess is not None else None
+    if real_fork_exec is not None:
+        _posixsubprocess.fork_exec = refusing("_posixsubprocess.fork_exec")
     try:
         yield
     finally:
         subprocess.Popen._execute_child = real_child  # type: ignore[attr-defined]
         for name, function in real:
             setattr(os, name, function)
+        if real_fork_exec is not None:
+            _posixsubprocess.fork_exec = real_fork_exec
+
+
+def _as_the_child_finds(program: str, env: Any, cwd: Any) -> Path | None:
+    """The file a child process started with these arguments runs: a path with a separator is taken from its working
+    directory, a bare name searched on the PATH of its environment (``os.get_exec_path``), as subprocess does."""
+    base = Path(os.fsdecode(cwd)) if cwd is not None else Path.cwd()
+    if os.sep in program:
+        return base / program
+    folders = [base / os.fsdecode(folder) for folder in os.get_exec_path(env)]
+    found = shutil.which(program, path=os.pathsep.join(str(folder) for folder in folders))
+    return Path(found) if found is not None else None
 
 
 @contextmanager

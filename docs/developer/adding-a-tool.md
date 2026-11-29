@@ -13,8 +13,8 @@ uv run python tools/new_module.py PACKAGE NAME "Title" [--forms chat,agent,ada]
 `PACKAGE` is `workbench` (the shared package, which every form can offer), `agent` or `ada`. The command writes the
 module folder with one read-only template tool, a test that runs the module's examples through the offline gate, and
 one entry in the package's `MODULES` list, then runs the module's examples offline. Nothing else changes: no
-dispatcher, no form, no test of the checks (D6, D10). It refuses a name already used where any package keeps its
-modules, and a title that is not one printable line of at most 60 characters.
+dispatcher, no form, no test of the checks (D6, D10). It refuses a name of more than 28 characters or already used
+where any package keeps its modules, and a title that is not one printable line of at most 60 characters.
 
 | Package | The module goes in | Its list |
 |---|---|---|

@@ -130,7 +130,7 @@ def test_entries_are_appended_and_long_lists_wrapped() -> None:
         ("workbench", "finder", "Tab\there", ["chat"], "printable line"),
         ("workbench", "finder", "{name}", ["chat"], "printable line"),
         ("workbench", "finder", "x" * 61, ["chat"], "printable line"),
-        ("workbench", "n" * 60, "Finder", ["chat"], "too long"),
+        ("workbench", "n" * 29, "Finder", ["chat"], "too long"),
         ("agent", "finder", "Finder", ["chat"], "goldilocks-agent can be offered by agent only"),
         ("workbench", "finder", "Finder", [], "can be offered by"),
     ],
@@ -189,3 +189,10 @@ def test_an_empty_forms_option_is_refused_not_read_as_every_form(
     SCAFFOLD.main(["new_module.py", "workbench", "finder", "Finder"])
     assert given == [[], [], [], ["chat", "agent", "ada"]]
     capsys.readouterr()
+
+
+def test_every_written_line_fits_even_with_the_longest_title_and_name(root: Path) -> None:
+    for package in ("workbench", "agent", "ada"):
+        forms = list(SCAFFOLD.PACKAGES[package].forms)
+        files = SCAFFOLD.plan(root, package, "n" * SCAFFOLD.NAME_LIMIT, "T" * SCAFFOLD.TITLE_LIMIT, forms)
+        assert all(len(line) <= SCAFFOLD.WIDTH for text in files.values() for line in text.splitlines())
