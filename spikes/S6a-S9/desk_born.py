@@ -104,8 +104,11 @@ def outcar_direction_rows(lines: list[str]) -> dict[int, list[list[float]]]:
     return tables
 
 
-def largest_difference(a: list[Matrix], b: list[Matrix]) -> float | None:
-    if len(a) != len(b) or not a:
+def largest_difference(a: list[Matrix] | None, b: list[Matrix] | None) -> float | None:
+    """Largest difference between two lists of tensors; None if either is missing or empty, or their lengths differ.
+
+    parsevasp's `get_born()` and `get_epsilon()` return None for a run without them."""
+    if not a or not b or len(a) != len(b):
         return None
     return max(
         abs(x - y)
@@ -198,10 +201,11 @@ def compare(folder: Path) -> dict[str, Any]:
         if "error" in read:
             result[name] = read
             continue
+        theirs = read["epsilon"]
         result[name] = {
             "version": read["version"],
             "born_vs_vasprun": largest_difference(born, read["born"]),
-            "epsilon_vs_vasprun": largest_difference([epsilon], [read["epsilon"]]) if epsilon else None,
+            "epsilon_vs_vasprun": largest_difference([epsilon], [theirs]) if epsilon and theirs else None,
         }
     return result
 

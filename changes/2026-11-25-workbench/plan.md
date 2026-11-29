@@ -122,14 +122,25 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
     - D17.6's "Goldilocks writes no monitoring code of its own" stands, so monitors of our own stay out of the first
       version, and D17.6's rejection of "monitors of our own that end a diverging job early" stands.
     - Claude's reading of "the built-in ones", from S9 (`spikes/S6a-S9-desk-checks.md`): aiida-quantumespresso's
-      `quantumespresso.accuracy_stuck` on pw.x jobs (M9), after which `PwBaseWorkChain`'s handler restarts a
-      relaxation with a smaller `IONS.upscale`; and aiida-vasp's `vasp.stdout` and `vasp.loop_time`, which
+      `quantumespresso.accuracy_stuck` on pw.x jobs (M9), and aiida-vasp's `vasp.stdout` and `vasp.loop_time`, which
       `VaspWorkChain` attaches by default (M21). aiida-core's `core.always_kill` is a demonstration and is not used.
-    - Premises (AGENTS.md). A stopped job ends with exit 150 (`STOPPED_BY_MONITOR`), which invalidates the cache, so
-      it is never reused (D39 holds). D17's watcher wakes for it as for any job that ends (D17.1 to D17.5 hold).
-      D9.7's repairs follow it: the plugin's handlers first, then at most two repairs computed by code (D9.7 holds).
-      No `VaspWorkChain` handler names exit 150; M21 checks what aiida-core's restart does with it. A monitor input
-      changes a job's hash (S2), so jobs of one kind carry the same monitors, or none hits the other's cache.
+    - After `accuracy_stuck` stops a pw.x job, `PwBaseWorkChain`'s handler restarts it from the stopped job's folder: a
+      relaxation with a smaller `IONS.upscale`, any other calculation (SCF, NSCF, bands) with its inputs otherwise
+      unchanged (aiida-quantumespresso 5.1.0, `workflows/pw/base.py:607-645`). A stuck SCF can therefore be stopped
+      and sent again up to the work chain's `max_iterations` (5 by default) before the step fails and D9.7's repairs
+      begin.
+    - Premises (AGENTS.md):
+      - D39 still holds, on the owner's reason (caching on by default; no further reason recorded). A stopped job ends
+        with exit 150 (`STOPPED_BY_MONITOR`), which invalidates the cache (Claude's reading of aiida-core 2.9.4,
+        `engine/processes/calcjobs/calcjob.py:550`), so it is never reused.
+      - D17.1 to D17.5 still hold, on Claude's reasons: they rest on reacting as soon as a job ends and on AiiDA being
+        the one record of what ran, not on jobs running to their end. The watcher wakes for a stopped job as for any
+        job that ends.
+      - D9.7 still holds, on Claude's proposal, to which the owner did not object (no reason recorded for it): the
+        plugin's handlers come first, the restarts above included, then at most two repairs computed by code. No
+        `VaspWorkChain` handler names exit 150; M21 checks what aiida-core's restart does with it.
+      - A monitor input changes a job's hash (S2), so jobs of one kind carry the same monitors, or none hits the
+        other's cache.
 
 **Not in the first version**
 - Adaptive selection and streaming funnels (D8).
@@ -508,7 +519,8 @@ not integrated). Implements D8 task 1, D9.1, D9.7, D22, D36, D37, D46, D52, D53.
 Proof: D22/D37 round trip and the plumbing allowlist; replay tier for pw.x and ph.x; D52, D53 and D46 tests; A3's reader
 and aiida-quantumespresso's parser give the same values on the recorded outputs; a step stopped after D9.7's two repairs
 puts its task in the jobs tab's *needs you*; task 1 end to end on the replay tier in CI; one real cluster run by the
-owner. Waits on S3, S6a. 
+owner. Waits on S3, S6a.
+
 **M10 Agent container** (category 3). Node build stage, slim uv Python 3.12, non-root, goldilocks-dft in its own
 environment (enumlib only while it still needs it); compose with 127.0.0.1, token, `cap_drop: [ALL]`,
 `no-new-privileges`, read-only root where possible; `images.yml` builds on PRs, pushes on `main` and owner tags;
@@ -600,10 +612,12 @@ ddmms/goldilocks. Proof: e2e parity first; the owner switches and rehearses the 
   Proof: the same round-trip and D37 tests, unchanged.
 - **M21 VASP through aiida-vasp**: S6b (VASP per-site moments); phonons by finite displacements through aiida-phonopy
   over aiida-vasp with supercell and displacement settings from goldilocks-dft and NAC from aiida-vasp's Born charges
-  and dielectric tensor (S7 as a real test, compared with QE's LO-TO splitting as a difference); S8's rule (no POTCAR
-  content in exports); POTCARs from the local library path the user sets (owner's decision 11), imported into the AiiDA
-  profile, with substitutions shown on the card; aiida-vasp's handlers (custodian a reference only) and its two default
-  monitors (owner's decision 13); a non-collinear executable allowed.
+  and dielectric tensor (S7 as a real test, compared with QE's LO-TO splitting as a difference); owner's decision 12
+  (PotcarFileData never exported; records with VASP outputs flagged "licensed", with a warning at export; committed
+  recordings without OUTCAR's POTCAR header blocks, and the check for them); POTCARs from the local library path the
+  user sets (owner's decision 11), imported into the AiiDA profile, with substitutions shown on the card; aiida-vasp's
+  handlers (custodian a reference only) and its two default monitors (owner's decision 13); a non-collinear executable
+  allowed.
 - **M22 CP2K through aiida-cp2k**: inputs from goldilocks-dft's plugin-shaped tables, validated against
   `Process.spec()`; D52 per S6c, or "not checked"; **no phonon route** (owner's decision 4).
 - **M23 CASTEP through aiida-castep**: as M22; its phonon route is decided when CASTEP is built (owner's decision
@@ -922,7 +936,7 @@ Data fields and interface shapes only; anything needing new UI, a new parser, a 
 | D41 MACE per platform | CPU float64 default on macOS; MPS float32 only if S5 shows agreement within the check tolerances (S5 measured the differences, but M11's check tolerances do not exist yet, so this stays open; MPS also needs a float32 copy of the checkpoint); CPU wheels in the container (S5: PyTorch's CPU index); isolated janus environment if S5 allows (S5: it works if the Code clears `PYTHONPATH`); weights checksummed at first launch (S5: the downloaded checkpoints can be; a float32 copy made on the user's machine is the same file each time on one platform, so its digest would be pinned per platform) (`spikes/S5-aiida-mlip-mace.md`) | no |
 | D43 how checks are written | check kinds in code, tested, with ID and version, reading AiiDA data only; thresholds as registry data with units and sources; outcomes passed, failed, not checked, insufficient data, check error (the last three of failed/insufficient/error block the step); derived values from calcfunctions | no |
 | D52 tolerances | a site collapsed if \|m\| < max(0.1 µB, 0.1·\|m₀\|); flipped if its sign differs after one allowed global flip; "kept" if none collapsed or flipped; an ending matching another ordering is named but still left out; "not checked" when the plugin gives no per-site moments; rule and values recorded with each check; S6a/S6b calibrate. S6a, a desk check, gave QE's reading: µB per site, integrated over a sphere of radius R per species, to 1e-4 µB, from aiida-quantumespresso's `output_trajectory`, with no unit stored; it could not calibrate; the owner chose (2026-11-29) to calibrate on real QE runs in M9 (`spikes/S6a-S9-desk-checks.md`) | no (category 1 PR) |
-| D53 polar detection and VASP hand-over | goldilocks-dft's rule decides (dependency 15); Workbench proposal: a gap, at least two elements, largest \|Z*\| > 0.1 e; VASP: a calcfunction builds aiida-phonopy's NAC parameters (units, cell frame, atom order, neutrality sum rule, symmetrised), tested against QE's LO-TO splitting on the same structure as a difference. S7: no unit conversion and no transpose; vasprun.xml's `epsilon`, never `epsilon_ion`; the Born-charge run on the StructureData of aiida-phonopy's `get_primitive_cell()`, checked against it, since aiida-phonopy checks only the atom count; aiida-phonopy 1.8.0 does not install beside aiida-mlip 0.3.0 (1.2.1 does, with the same contract), to be settled before M21 (`spikes/S6a-S9-desk-checks.md`) | threshold: in D18's record |
+| D53 polar detection and VASP hand-over | goldilocks-dft's rule decides (dependency 15); Workbench proposal: a gap, at least two elements, largest \|Z*\| > 0.1 e; VASP: a calcfunction builds aiida-phonopy's NAC parameters (units, cell frame, atom order, neutrality sum rule, symmetrised), tested against QE's LO-TO splitting on the same structure as a difference. S7: no unit conversion and no transpose; vasprun.xml's `epsilon`, never `epsilon_ion`; the Born-charge run on the StructureData of aiida-phonopy's `get_primitive_cell()`, checked against it, since aiida-phonopy checks only the atom count; aiida-phonopy 1.8.0 does not install beside aiida-mlip 0.3.0 (1.2.1 does, with the same contract) but resolves beside aiida-mlip's main, which the owner chose on 2026-11-29 until a release supports aiida-core 2.9, a change made in its own PR, junwen94/goldilocks-workbench#18 ("aiida-core and aiida-mlip versions") (`spikes/S6a-S9-desk-checks.md`) | threshold: in D18's record |
 | Phonon route for task 1 | QE DFPT; VASP finite displacements through aiida-phonopy with settings from goldilocks-dft; CP2K none; CASTEP decided when built | decided (owner's decision 4) |
 | Where parameters become plugin inputs | goldilocks-dft returns plugin-shaped plain data; the Workbench only builds builders from it (owner's decision 5); interim QE parse route only if dependency 2 is late | decided |
 | Resuming a composed plan | one fixed interpreter graph reading the hash-checked plan from its state | no |

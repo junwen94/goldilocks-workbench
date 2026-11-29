@@ -74,6 +74,20 @@ def test_vasprun_without_born_charges(tmp_path: Path) -> None:
     assert b.neutrality([]) is None
 
 
+def test_compare_a_run_without_born_charges(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """parsevasp's reader returns None for Born charges and epsilon a run does not have: reported as None, no crash."""
+    (tmp_path / "vasprun.xml").write_text(
+        '<modeling><calculation><varray name="epsilon"><v>1 0 0</v><v>0 1 0</v><v>0 0 1</v></varray>'
+        "</calculation></modeling>"
+    )
+    readers = {"parsevasp": {"version": "3.4.0", "born": None, "epsilon": None}}
+    monkeypatch.setattr(b, "other_readers", lambda path: readers)
+    result = b.compare(tmp_path)
+    assert result["atoms"] == 0
+    assert result["neutrality"] is None
+    assert result["parsevasp"] == {"version": "3.4.0", "born_vs_vasprun": None, "epsilon_vs_vasprun": None}
+
+
 def test_outcar_final_block_and_epsilon() -> None:
     lines = outcar_lines(BORN, {})
     assert b.outcar_final_born(lines) == BORN
@@ -88,6 +102,7 @@ def test_transposed_and_largest_difference() -> None:
     assert b.largest_difference(BORN, b.transposed(BORN)) == pytest.approx(4.0)
     assert b.largest_difference(BORN, BORN[:1]) is None
     assert b.largest_difference([], []) is None
+    assert b.largest_difference(BORN, None) is None
 
 
 def test_direction_tables_matched_to_rows() -> None:
@@ -168,8 +183,11 @@ def test_moment_difference() -> None:
     assert q.largest_difference([1.0], [1.0, 2.0]) is None
 
 
-UV_COMPILED = """aiida-core==2.9.4
+MLIP_GIT = "git+https://github.com/stfc/aiida-mlip@0a7becb95ff27f7944ba0b7b26f207589c8e3fde"
+UV_COMPILED = f"""aiida-core==2.9.4
     # via aiida-phonopy
+aiida-mlip @ {MLIP_GIT}
+    # via -r requirements.in
 aiida-phonopy==1.2.1
 numpy==1.26.4
 phonopy==2.48.0
@@ -185,6 +203,7 @@ UV_FAILED = """  \u00d7 No solution found when resolving dependencies:
 def test_resolve_picks_only_the_reported_packages() -> None:
     assert r.picked(UV_COMPILED) == {
         "aiida-core": "2.9.4",
+        "aiida-mlip": MLIP_GIT,
         "aiida-phonopy": "1.2.1",
         "numpy": "1.26.4",
         "phonopy": "2.48.0",

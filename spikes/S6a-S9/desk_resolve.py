@@ -59,11 +59,13 @@ SHOWN = {
 }
 # The characters uv draws its explanation with.
 TREE = "\u00d7\u2570\u2500\u25b6 "
-PIN = re.compile(r"^([A-Za-z0-9_.-]+)==(\S+)")
+# "name==version", or "name @ git+URL@commit" for a package taken from a git source (aiida-mlip's main).
+PIN = re.compile(r"^([A-Za-z0-9_.-]+)(?:==| @ )(\S+)")
 
 
 def picked(compiled: str) -> dict[str, str]:
-    """The versions uv picked, for the packages this spike reports, from `uv pip compile` output."""
+    """The versions uv picked (for a git source, its URL and commit), for the packages this spike reports, from
+    `uv pip compile` output."""
     out: dict[str, str] = {}
     for line in compiled.splitlines():
         match = PIN.match(line.strip())

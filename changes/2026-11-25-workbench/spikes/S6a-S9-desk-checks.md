@@ -245,10 +245,11 @@ Dataset`. The owner: "Agreed." (Translated from Chinese by Claude.) The plan rec
 - aiida-quantumespresso 5.1.0 and aiida-vasp 5.1.0 have one, as the spec's facts say.
 
 **Monitoring.**
-- **aiida-core 2.9.4: CalcJob monitors** (`metadata.monitors`). Functions registered under the entry-point group
-  `aiida.calculations.monitors`, called with the node and a transport each time the engine updates the job's scheduler
-  state, no more often than an optional `minimum_poll_interval` (`engine/processes/calcjobs/monitors.py:77-140`,
-  `engine/processes/calcjobs/tasks.py:598-614`).
+- **aiida-core 2.9.4: CalcJob monitors**, given in the CalcJob's top-level input namespace `monitors`, one `Dict` each
+  (`engine/processes/calcjobs/calcjob.py:277-283`); being inputs, they change the job's hash (S2, item 8). Functions
+  registered under the entry-point group `aiida.calculations.monitors`, called with the node and a transport each time
+  the engine updates the job's scheduler state, no more often than an optional `minimum_poll_interval`
+  (`engine/processes/calcjobs/monitors.py:77-140`, `engine/processes/calcjobs/tasks.py:598-614`).
   - A monitor that returns None changes nothing. One that returns a string kills the job. A `CalcJobMonitorResult` can
     instead disable itself or all monitors, attach outputs, or skip retrieval or parsing (`monitors.py:23-74`).
   - Any result other than None also replaces the job's final exit code with `STOPPED_BY_MONITOR`, unless it sets
@@ -258,8 +259,11 @@ Dataset`. The owner: "Agreed." (Translated from Chinese by Claude.) The plan rec
   - Without any monitor, AiiDA writes the scheduler's state into the process status each time it polls ("Monitoring
     scheduler: job state ...", `tasks.py:599-602`).
 - **aiida-quantumespresso 5.1.0: `quantumespresso.accuracy_stuck`.** It kills a pw.x job whose SCF accuracy has not
-  improved over its last `min_repeats` (default 5) values; `PwBaseWorkChain`'s handler then restarts a relaxation with a
-  smaller `IONS.upscale` (`tools/monitors/accuracy_stuck.py`, `workflows/pw/base.py:607-632`). No protocol turns it on.
+  improved over its last `min_repeats` (default 5) values (`tools/monitors/accuracy_stuck.py`). No protocol turns it on.
+  `PwBaseWorkChain`'s handler then restarts the job from its folder: a relaxation with a smaller `IONS.upscale`, any
+  other calculation (SCF, NSCF, bands) with its inputs otherwise unchanged (`workflows/pw/base.py:607-645`). A stuck
+  SCF can therefore be stopped and sent again up to the work chain's `max_iterations`, 5 by default
+  (aiida-core, `engine/processes/workchains/restart.py:162-167`).
 - **aiida-vasp 5.1.0: `vasp.stdout` and `vasp.loop_time`.** The first truncates the job's stdout on the cluster beyond 5
   MB and kills the job (`calcs/monitors.py:86-87`). The second, called at most every 600 s, reads the electronic steps'
   times from OUTCAR and kills the job when the last step took longer than the wall time divided by 10 (or by NELM, if
