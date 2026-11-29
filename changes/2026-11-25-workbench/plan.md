@@ -569,9 +569,10 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
       - D52 still holds, on Claude's reasons, chosen by the owner (a run can end in another ordering, and D7's and
         D32's ranking depends on it): the ranking's energies never enter a result, the D36 record, hook 2 or D52's
         ranking, and the magnetic-orderings card labels them as advice from M4 on. D52's reason bears on the advice
-        too, since its relaxation can end in another ordering; whether goldilocks-dft's ranking marks orderings that
-        were not kept is for goldilocks-dft's records (Claude's reading). Hook 2 still holds, as the plan's hooks do
-        (Claude's proposals, to which the owner did not object; no reason recorded).
+        too, since its relaxation can end in another ordering: the owner chose that goldilocks-dft's ranking compares
+        each candidate's relaxed moments with its intended ordering, marks one that did not keep it "not kept" and
+        does not rank it as that ordering (dft D10's part 5, read at `0c04984`). Hook 2 still holds, as the plan's
+        hooks do (Claude's proposals, to which the owner did not object; no reason recorded).
       - D13.2 still holds, on Claude's reasons, chosen by the owner (the simplest path; its rollback is written down).
         The predecessor's site runs the mMACE ranking in its magnetic-orderings card today
         (`spikes/S1/predecessor/tools_dft_workbench.json`), so whether chat offers it is weighed in M18 against that
