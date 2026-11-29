@@ -147,6 +147,8 @@ class Mixed(BaseModel):
         ({"relax": "true"}, "relax", True),
         ({"relax": "False"}, "relax", False),
         ({"either": "366"}, "either", "366"),
+        ({"maybe": "1.5"}, "maybe", 1.5),
+        ({"maybe": None}, "maybe", None),
     ],
 )
 def test_only_json_types_are_converted(arguments: dict[str, Any], field: str, expected: object) -> None:
@@ -166,7 +168,7 @@ def test_only_json_types_are_converted(arguments: dict[str, Any], field: str, ex
         ({"relax": 1}, ("relax", "expected true or false, got a number")),
         ({"label": 5}, ("label", "expected a string, got a number")),
         ({"label": None}, ("label", "expected a string, got null")),
-        ({"maybe": "1.5"}, ("maybe", "expected a number in eV or null, got a string")),
+        ({"maybe": "1.5 eV"}, ("maybe", "expected a number in eV or null, got a string")),
         ({"either": [1]}, ("either", "expected an integer or a string, got an array")),
     ],
 )
@@ -203,11 +205,13 @@ class Settings(BaseModel):
     model_config = FORBID
     smearing: Smearing
     kpoints: Annotated[list[list[int]], Unit(DIMENSIONLESS)] = []
+    fallback: Smearing | None = None
 
 
 def test_nested_arguments_are_named_by_their_path_and_converted_too() -> None:
-    settings = check_arguments(Settings, {"smearing": {"degauss_ry": "0.02"}})
+    settings = check_arguments(Settings, {"smearing": {"degauss_ry": "0.02"}, "fallback": {"degauss_ry": "0.03"}})
     assert isinstance(settings, Settings) and settings.smearing.degauss_ry == 0.02
+    assert settings.fallback is not None and settings.fallback.degauss_ry == 0.03
     found = problems(Settings, {"smearing": {"knd": "cold", "kind": "cold"}, "kpoints": [[1, 2], ["x"]]})
     assert found == [
         ("smearing.knd", "unknown argument; did you mean kind?"),

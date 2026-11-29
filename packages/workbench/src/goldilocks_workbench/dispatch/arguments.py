@@ -2,8 +2,9 @@
 
 Only JSON types are converted, and only where a field has a single type: a string that holds a finite JSON number
 becomes that number, an integral number becomes an integer, the strings true and false, in any case, become
-booleans. Nothing is converted under a union (``anyOf``; plan, M1), an optional field included, or between units
-(D10): "60 Ry" for a number in Ry, or "6x6x6" for an array, is refused, not parsed. Pydantic then validates in
+booleans. Nothing is converted under a union of two or more possible values (``anyOf``; plan, M1), or between
+units (D10): "60 Ry" for a number in Ry, or "6x6x6" for an array, is refused, not parsed. An optional field, whose
+only other value is null, is converted as its one type (plan, owner's decision 17). Pydantic then validates in
 strict JSON mode, so nothing else is coerced. An unknown name is refused with the closest known one (``extra=
 "forbid"`` with "did you mean"; plan, M1), and nothing is aliased (plan, "Conflicts, resolved": "no aliasing of
 names, paths or IDs").
@@ -110,8 +111,12 @@ def _convert(
     if isinstance(value, float) and not math.isfinite(value):
         early[loc] = "expected a finite number, got one that is not"
         return None
-    if "anyOf" in node or "oneOf" in node:
-        return value
+    branches = node.get("anyOf") or node.get("oneOf")
+    if branches:
+        real = [b for b in branches if _resolve(b, definitions).get("type") != "null"]
+        if len(real) != 1 or value is None:
+            return value
+        return _convert(value, real[0], definitions, loc, early)
     kind = node.get("type")
     if kind in ("number", "integer") and isinstance(value, str) and JSON_NUMBER.fullmatch(value):
         try:
