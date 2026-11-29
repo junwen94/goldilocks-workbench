@@ -86,10 +86,11 @@ S9 to T08-04 (not in the first version), D17.6 and D22.
      D52's starting moment m₀ (µB, D15) comes from the ordering record, not from the QE input.
 
 8. **The plugin's own tolerances.** `get_magnetic_configuration` counts a moment below 0.05 µB as zero and groups
-   moments within 0.5 µB (`tools/calculations/pw.py:61`, `calculations/functions/create_magnetic_configuration.py:12-13`).
-   When it needs new kinds, it reads the key `results` (`tools/calculations/pw.py:96`), which its calcfunction does not
-   return (it returns `structure` and `magnetic_moments`), so that branch would raise a KeyError (read, not run). D52's
-   reader should not rely on this tool.
+   moments within 0.5 µB (`tools/calculations/pw.py:61`,
+   `calculations/functions/create_magnetic_configuration.py:12-13`). When it needs new kinds, it reads the key `results`
+   (`tools/calculations/pw.py:96`), which its calcfunction does not return (it returns `structure` and
+   `magnetic_moments`), so that branch would raise a KeyError (read, not run). D52's reader should not rely on this
+   tool.
 
 **For D52's QE reader (M9).**
 - What it reads: the last row of `atomic_magnetic_moments`, in µB per site, recorded by the reader with the
@@ -259,10 +260,13 @@ Dataset`. The owner: "Agreed." (Translated from Chinese by Claude.) The plan rec
 - **aiida-quantumespresso 5.1.0: `quantumespresso.accuracy_stuck`.** It kills a pw.x job whose SCF accuracy has not
   improved over its last `min_repeats` (default 5) values; `PwBaseWorkChain`'s handler then restarts a relaxation with a
   smaller `IONS.upscale` (`tools/monitors/accuracy_stuck.py`, `workflows/pw/base.py:607-632`). No protocol turns it on.
-- **aiida-vasp 5.1.0: `vasp.stdout` and `vasp.loop_time`.** The first truncates the job's stdout on the cluster beyond
-  5 MB and kills the job; the second kills it when one electronic step takes longer than the wall time divided by a
-  minimum number of steps (`calcs/monitors.py:86-87,168`). **`VaspWorkChain` attaches both by default**, unless its
-  inputs give monitors or set `settings.no_default_monitors` (`workchains/v2/vasp.py:650-655`).
+- **aiida-vasp 5.1.0: `vasp.stdout` and `vasp.loop_time`.** The first truncates the job's stdout on the cluster beyond 5
+  MB and kills the job (`calcs/monitors.py:86-87`). The second, called at most every 600 s, reads the electronic steps'
+  times from OUTCAR and kills the job when the last step took longer than the wall time divided by 10 (or by NELM, if
+  smaller), that is, when fewer than 10 such steps fit in the whole wall time; or when the job's stdout has not changed
+  for more than both 1800 s and five times the last step's time, as a stalled or crashed run
+  (`calcs/monitors.py:96-110,164-189`). **`VaspWorkChain` attaches both by default**, unless its inputs give monitors or
+  set `settings.no_default_monitors` (`workchains/v2/vasp.py:650-655`).
 - **aiida-cp2k 2.2.1, aiida-castep 2.0.1, aiida-hyperqueue 0.4.0:** none.
 
 **aiida-hyperqueue (T08-04).**
@@ -272,10 +276,10 @@ Dataset`. The owner: "Agreed." (Translated from Chinese by Claude.) The plan rec
   start`) and allocations configured (`aiida-hq alloc add`) (`docs/source/get_started.md`). Slurm only (PBS: issue
   #4, open since 2021).
 - **Maturity.** 0.4.0 of 2026-08-18; 6 releases on PyPI; 61 commits since 2021-12-15; 9 contributors and a bot, two
-  contributors with 21 commits each; 8 stars; 12 open issues and pull requests; a scheduler module of 317 lines. Its README: "This package is
-  still in the early stages of development and we will most likely break the API regularly in new 0.X versions." Its
-  tests run a real HyperQueue server on Linux, v0.19.0 by default (`tests/conftest.py:31`); HyperQueue's newest
-  release is v0.27.0 (2026-10-19), and the documentation installs v0.18.0.
+  contributors with 21 commits each; 8 stars; 12 open issues and pull requests; a scheduler module of 317 lines. Its
+  README: "This package is still in the early stages of development and we will most likely break the API regularly in
+  new 0.X versions." Its tests run a real HyperQueue server on Linux, v0.19.0 by default (`tests/conftest.py:31`);
+  HyperQueue's newest release is v0.27.0 (2026-10-19), and the documentation installs v0.18.0.
 - **Open issues that bear on D17's watcher:** #20 (2024), "Scheduler error such as run out of memory is not propagated
   to the hq"; #41 (2025), "Look into HyperQueue server 'journalling'"; #42 (2025), "Update `aiida-hyperqueue` for new
   Scheduler interface".
@@ -317,10 +321,10 @@ Each accepted decision whose facts these checks touch, and whether it still hold
   it as owner's decision 13, with a Supersedes pair against the spec, and checks the decisions that rest on D17.6.
 - **D22 holds.** Its "directly for CP2K and CASTEP" rests on their plugins having no protocol builders, which is still
   so.
-- **Where the VASP route's POTCARs live: a premise that does not hold for aiida-vasp 5.1.0.** The spec's Concerns ("Users
-  bring their own licences and point the agent at the codes and potentials installed on their HPC system (D22)") and the
-  plan's code-review candidates ("POTCARs on the HPC side through goldilocks-dft") assume POTCARs stay on the cluster.
-  aiida-vasp uploads them from the local AiiDA profile and has no way to use the cluster's files (S8, item 4).
+- **Where the VASP route's POTCARs live: a premise that does not hold for aiida-vasp 5.1.0.** The spec's Concerns
+  ("Users bring their own licences and point the agent at the codes and potentials installed on their HPC system (D22)")
+  and the plan's code-review candidates ("POTCARs on the HPC side through goldilocks-dft") assume POTCARs stay on the
+  cluster. aiida-vasp uploads them from the local AiiDA profile and has no way to use the cluster's files (S8, item 4).
   - D22 names aiida-vasp and says nothing of where POTCARs live; it holds.
   - "Neither the container nor the app may ship VASP, CASTEP or VASP's POTCAR files" holds: users import their own.
     But with aiida-vasp the user's POTCAR library ends up in the AiiDA repository inside the app or the container.
