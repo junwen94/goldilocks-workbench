@@ -241,6 +241,66 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
       - D10 still holds, on the owner's reason and on the amendments Claude proposed, to which the owner did not
         object: tools are Python, LangChain tools with Pydantic arguments, and there are no pure-JSON tool descriptors,
         since the JSON schema is generated from the model, never written by hand.
+20. A labelled union is converted in the branch its label names (2026-11-29). Proposed by Claude on #30, from the
+    review's finding, chosen by the owner, who picked "Convert as usual (recommended)" (translated from Chinese by
+    Claude). In a tool's arguments, a labelled union (decision 18) gets the same JSON-type conversion as an object
+    outside a union, in the branch its label names: `{"op": "strain", "percent": "1.5"}` becomes 1.5. With no label,
+    or a label that names no branch, nothing is converted, and the refusal names the label. Decision 17's "a union of
+    two or more possible values ... still gets none" no longer covers a labelled union. Claude's reason, chosen by the
+    owner: the label picks the branch, so the reason against conversion under a union does not apply, and decision 18
+    labels every choice between objects, so M3's operations would otherwise get no conversion at all. No reason of the
+    owner's recorded.
+    - Premises (AGENTS.md):
+      - Decision 17 still holds for an optional field, on the owner's choice (no reason recorded); its last sentence
+        now covers only unions with no label.
+      - M1's "never under `anyOf`" still holds for unions of two or more values with no label, on its reason from the
+        code review of ToolUniverse, whose conversion took the first branch that changed a value ("366" became 366
+        where a string was allowed). A labelled union is written `oneOf` with a discriminator, and conversion starts
+        only once the label has named one branch (Claude's reading).
+      - D10 still holds, on the owner's reason and on the amendments Claude proposed, to which the owner did not
+        object: conversion stays between JSON types, never between units ("1.5 %" is still refused).
+      - Decision 18 still holds, on Claude's reason, chosen by the owner: a refusal can name the branch and the wrong
+        field. Inside a branch it now also gives "did you mean" and the hints (review of #30).
+      - M3's "typed operation union" still holds, on Claude's resolution in this plan: its operations are converted in
+        their branch.
+21. A paused tool runs again from its start when the run resumes (2026-11-29). Proposed by Claude on #31, chosen by
+    the owner: "Yes." (Translated from Chinese by Claude.) No reason recorded. When a paused run resumes, LangGraph runs
+    the paused tool's body again from its start (spike S4). That second run is not a retry by the dispatch path
+    (decision 15), provided that:
+    - a tool whose catch-up is not `run_again` does nothing with an effect before its `interrupt()`;
+    - each tool call runs as its own task, as create_agent and Deep Agents run them. A plain ToolNode given several
+      calls in one message runs a sibling call that had finished again on resume; `tool_node`'s docstring says so.
+    - Premises (AGENTS.md):
+      - Decision 15's "no second call after an error" still holds, on the owner's choice (no reason recorded): the
+        second run resumes a paused call; it does not follow an error.
+      - D17.1 still holds, on Claude's reasons, chosen by the owner (it reacts as soon as a job ends; AiiDA keeps the
+        record of every job): a subgraph submits in one node and pauses in the next for the same fact, and this
+        decision asks the same of a tool's body.
+      - D10's catch-up classes still hold, on the owner's reason and on the amendments Claude proposed, to which the
+        owner did not object: `run_again` is the catch-up of read-only tools, which have no effect to repeat, and
+        every other class keeps its effects after the pause.
+22. Budgets at run time (2026-11-29). Proposed by Claude on #32, chosen by the owner, who answered its question g
+    with "budgets.toml inside the package is fine" and its question h with "Keep it." (Translated from Chinese by
+    Claude.) No reason recorded.
+    - `budgets.toml` ships inside the shared package (`packages/workbench/src/goldilocks_workbench/budgets.toml`), not
+      at the repository root, and the forms read it at run time through `importlib.resources`. Claude's reason, chosen
+      by the owner: a file at the root reaches neither the wheel nor the container image nor the app's installed
+      backend. The layout below and REVIEW.md's category-4 path (`**/budgets.toml`) follow it.
+    - The output cap stays 1,200 (D10) and is counted at run time by the conservative estimate (decision 15): a
+      text-heavy result gets about 420 of the tokenizer's tokens under it, an array of numbers the full 1,200. The
+      question said about 500; measured afterwards, the estimate runs 2.8 times the tokenizer on the predecessor's DFT
+      settings explanation (`spikes/S1/predecessor/fixtures/explain.json`) and 1.6 to 1.7 times on its structure and
+      inspection results. Claude's reason, chosen by the owner: S1b kept the cap for the history budget, not for
+      accuracy, and a count that is never low keeps that budget safe.
+    - Premises (AGENTS.md):
+      - D10 still holds, on the owner's reason and on the amendments Claude proposed, to which the owner did not
+        object: the cap is still 1,200 tokens, and no result goes over it, since the estimate never counts fewer
+        tokens than the tokenizer on the check's corpus.
+      - D11 still holds, on Claude's reasons, chosen by the owner: CI checks the budgets with the target model's
+        tokenizer.
+      - Decision 15's token counts still hold, on the owner's choice (no reason recorded).
+      - D20 and D21 still hold, on the owner's call (D20) and on Claude's reasons, chosen by the owner (D21): the wheel
+        gains one small TOML file, and nothing is installed or shipped differently.
 
 **Not in the first version**
 - Adaptive selection and streaming funnels (D8).
@@ -537,8 +597,8 @@ uncertainty, accuracy target; missing never zero); typed results and an error en
 `next_steps`, also for returned errors); the registry as data (IDs `source:name`, versions, hashes, typed I/O with
 units, side-effect class, output cap, origin, tags, availability, examples, return schema); one validate-before-
 execute dispatch path (`extra="forbid"` with "did you mean" hints; JSON-type conversion only, never under `anyOf`
-(an optional field converts as its one type, owner's decision 17),
-never between units; no second call after an error; null results refused); error middleware that re-raises
+(an optional field converts as its one type, owner's decision 17; a labelled union in the branch its label names,
+owner's decision 20), never between units; no second call after an error; null results refused); error middleware that re-raises
 LangGraph's interrupt; valid-JSON output caps with a pointer to the full result; catalogue and per-form profiles
 generated from the registry; `budgets.toml` with a Qwen-tokenizer check; the offline examples gate; a module
 scaffold command and developer skill; side-effect classes include submitting to a cluster, which Ada's `slurm`

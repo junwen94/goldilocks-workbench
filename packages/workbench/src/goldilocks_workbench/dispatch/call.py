@@ -16,7 +16,7 @@ S4-interrupts-resume.md``). So does what is not an ``Exception``, such as a canc
 interrupt-safe error handling (``catmaster/specialists/runtime.py:3942-3979`` @06b8568, re-implemented), placed in
 the path itself so that every runner of the tool gets it. When a paused run resumes, LangGraph runs the tool's body
 again from its start (S4): that is not a retry by this path, so a tool whose catch-up is not ``run_again`` must have
-no effect before its ``interrupt()`` (Claude's reading of S4).
+no effect before its ``interrupt()`` (plan, owner's decision 21).
 
 On the asynchronous path a synchronous tool, and every availability check, runs in a worker thread, never on the
 event loop, which the server's stream shares (S4, items 1 and 5); the context, and so LangGraph's ``interrupt()``,

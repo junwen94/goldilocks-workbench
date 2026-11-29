@@ -1,5 +1,5 @@
 """The size budgets, read from the package's budgets.toml, and the run-time estimate of a text's tokens (plan, M1;
-D10, D11; owner's decision 15).
+D10, D11; owner's decisions 15 and 22).
 
 ``load_budgets`` reads ``budgets.toml`` through ``importlib.resources``, so the wheel, the container and the macOS app
 all read the file that ships inside the package. ``estimate_tokens`` counts a text's tokens at run time without a

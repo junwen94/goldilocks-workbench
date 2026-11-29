@@ -121,7 +121,8 @@ def guards(
 def tool_node(registry: Registry) -> ToolNode:
     """A tool node running the registry's tools behind the guards. It runs all calls of one message in one task, so
     on resume a sibling call that had finished runs again; create_agent and Deep Agents send each call as its own
-    task (research for this PR, langgraph-prebuilt 1.1.3), and a runner with side-effecting tools should too."""
+    task (research for this PR, langgraph-prebuilt 1.1.3), and a runner with side-effecting tools must too (plan,
+    owner's decision 21)."""
     tools = langchain_tools(registry)
     sync_guard, async_guard = guards(tool.name for tool in tools)
     return ToolNode(tools, wrap_tool_call=sync_guard, awrap_tool_call=async_guard)

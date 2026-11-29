@@ -18,14 +18,14 @@ from types import MappingProxyType
 
 
 class NameHints:
-    """Other names a model may use for this argument: ``Annotated[str, NameHints("query")]``."""
+    """Other names a model may use for this argument, matched in any case: ``Annotated[str, NameHints("query")]``."""
 
     __slots__ = ("names",)
 
     def __init__(self, *names: str) -> None:
         if not names or not all(isinstance(name, str) and name for name in names):
             raise ValueError("name hints are one or more non-empty names")
-        self.names: tuple[str, ...] = names
+        self.names: tuple[str, ...] = tuple(dict.fromkeys(name.casefold() for name in names))
 
 
 class ValueHints:

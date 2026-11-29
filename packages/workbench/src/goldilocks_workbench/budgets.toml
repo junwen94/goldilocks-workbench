@@ -2,7 +2,7 @@
 # resolved here", rows D10 and D11). Token counts are of qwen3.8 27B's tokenizer on raw text, with no chat template
 # (tools/checks/budgets.py pins it). A value marked "measured" is one spike S1a or S1b supports
 # (changes/2026-11-25-workbench/spikes/S1b-qwen-routing.md); "the plan's, untested" marks one S1 did not measure.
-# This file ships inside the package so that every install reads the same values at run time.
+# This file ships inside the package so that every install reads the same values at run time (owner's decision 22).
 
 [context]
 num_ctx = 32768             # measured by S1a and S1b
@@ -23,7 +23,7 @@ official_body = 2000        # the plan's, untested
 third_party_body_refused_over = 4000  # the plan's, untested; refused at load (M12)
 
 [tool_results]
-output_cap = 1200           # D10; kept by S1b for the history budget, not for accuracy; counted at run time by the estimate
+output_cap = 1200           # D10; kept by S1b for the history budget; counted at run time by the estimate (decision 22)
 
 [checkpoint]
 bytes_per_step = 16384      # D9.12: 16 KB per step; the plan's, untested; its test is M7's
