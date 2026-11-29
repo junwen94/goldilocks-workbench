@@ -160,6 +160,33 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
         Post Analysis's phonon analysis draws phonons for every route; M11 checks that it reads janus-core's output
         (Claude's reading).
       - S5 ran no phonons; M11 tests them on the version pinned then.
+15. M1's open points (2026-11-29). Proposed by Claude on #28, #29 and in the conversation, chosen by the owner: "I
+    agree with your suggestions." (Translated from Chinese by Claude.) No reason recorded.
+    - Side-effect classes (M1a): writing the app's own state (`writes_local`: a draft, a file in the task's folder)
+      needs no approval. A DFT job on the user's own machine (D47) declares `submits_to_cluster` and goes through
+      D25's plan approval like an HPC job; owner's decision 7 frees only local MLIP jobs.
+    - Results (M1b): every result number whose unit is not `1` is a Value with an evidence kind (hook 7); plain
+      numbers are left to counts, indices and ratios.
+    - D27 (M1d): the catalogue is built as D27 decides. Whether to revisit D27 on S1b's finding that its revisit
+      condition is met if read literally (`spikes/S1b-qwen-routing.md`) is decided in M6's PR, where the review of #11
+      placed it.
+    - Token counts (M1c, M1d): `budgets.py` counts with Qwen's tokenizer, fetched at test time with a checksum and kept
+      out of the repository (AGENTS.md, rule 1). At run time the output cap is counted with a conservative character
+      estimate, which the check compares with the tokenizer, so chat and Ada take no new run-time dependency.
+    - "No second call after an error" (M1): the dispatch path never calls a tool again by itself after an error and
+      never retries a side-effecting tool. The model's one rewrite (D9.9) is a new call through the same path.
+    - Premises (AGENTS.md):
+      - D10 still holds, on the owner's reason ("I want a tool, where needed, to have its own GUI inside this app")
+        and on the amendments Claude proposed, to which the owner did not object. Its approval rule named no class for
+        writing the app's own state, and this item names one; a tool with no declared class still needs approval.
+      - D25 still holds, on Claude's reasons, chosen by the owner: a local DFT job joins the HPC jobs it approves once
+        per plan, within its caps. D25.5's "no confirmation of intent" is why `writes_local` asks nothing (Claude's
+        reading).
+      - D27 still holds, on Claude's reasons, chosen by the owner, until M6's PR answers S1b's finding.
+      - D11 still holds, on Claude's reasons, chosen by the owner: the size budgets are checked in CI with the target
+        model's tokenizer; only the run-time count of the output cap is an estimate.
+      - D20 and D21 still hold, on the owner's call (D20) and on Claude's reasons, chosen by the owner (D21): nothing
+        shipped changes, since only the check fetches the tokenizer.
 
 **Not in the first version**
 - Adaptive selection and streaming funnels (D8).
