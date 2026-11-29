@@ -2,12 +2,21 @@
 
 Spike S5 (workbench plan, Phase 1, "S5 aiida-mlip with MACE"; it gates M11).
 
-- Run on 2026-11-28 by Claude, on the owner's Mac and in two Linux containers on it: linux/arm64 natively, and
-  linux/amd64 under emulation for the install and direct runs only.
-- Scripts: `spikes/S5/`, at the commit before the one that adds this file; the runs used them. Tables:
-  `spikes/S5/s5_report.py`. The raw JSON lines are not committed.
-- Each figure below comes from one run of every experiment per system. Earlier runs, made while the harness was being
-  fixed, agree with these; what they showed first is reported where it matters (item 3).
+- Run on 2026-11-28 by Claude, with reruns on 2026-11-29 (below), on the owner's Mac and in two Linux containers on
+  it: linux/arm64 natively, and linux/amd64 under emulation for the install and direct runs only.
+- Scripts: `spikes/S5/`. Tables: `spikes/S5/s5_report.py`. The raw JSON lines are not committed.
+- Each figure below comes from one run of every experiment per system on 2026-11-28, with the scripts at `ecc6075`,
+  except where a rerun on 2026-11-29, after review, replaced it:
+  - **The times through AiiDA** (items 11 and 12). The first run's first stamp came after the job's probe, so the
+    probe's time was counted as AiiDA's. The AiiDA experiment was rerun on macOS with the scripts at `dac349f`,
+    reusing the first run's work folder, and in the Linux arm64 container at `a3f6981` (`run_container.sh` with
+    `aiida` as its offline phase). Every other outcome of these reruns was the first run's: states, exit codes, cache
+    hits, energies, volumes, log lines and error lines.
+  - **Whether two float32 copies are identical** (item 4). The first run wrote its two copies under different file
+    names. The weights step was rerun at `a3f6981`, on macOS and in the Linux arm64 container; the macOS rerun at
+    `dac349f` had also rerun it, under the first run's names.
+- Earlier runs, made while the harness was being fixed, agree with these; what they showed first is reported where it
+  matters (item 3).
 - It tests aiida-mlip 0.3.0, the version goldilocks-agent pins (plan, "aiida-core and aiida-mlip versions"), with
   MACE-MP-0's small and medium checkpoints. Which checkpoint is the default is the owner's to confirm (plan, "Spec
   items resolved here"); S5 chose these two because janus-core 0.7.6 defaults to "small" and mace-torch 0.3.12 names
@@ -19,8 +28,8 @@ Spike S5 (workbench plan, Phase 1, "S5 aiida-mlip with MACE"; it gates M11).
 - The checkpoints were downloaded there by S5 and passed to MACE as files, so MACE downloaded nothing.
 - Every AiiDA experiment made its own profile ("s5") in a fresh folder there, as S2 and S3 did.
 - The names and modification times under the owner's `~/.aiida` and `~/.cache/mace` were the same before and after
-  the run. Their contents were never read.
-- After the AiiDA experiment no daemon or broker of the run was alive.
+  each run. Their contents were never read.
+- After each AiiDA experiment no daemon or broker of the run was alive.
 
 ## Environment
 
@@ -84,9 +93,18 @@ Spike S5 (workbench plan, Phase 1, "S5 aiida-mlip with MACE"; it gates M11).
      0.3.17.
    - A float32 copy, made on the CPU, loads on MPS. On the CPU in float32 it gives the same energy as the original
      and forces within 4e-7 eV/Å (Si's 2x2x2 supercell).
-   - **Two copies of the same checkpoint are not byte-identical** (2 of 2 checkpoints): `torch.save` wrote
-     different bytes each time. A copy made on the user's machine therefore cannot be checked against a pinned
-     digest; a copy made once and published could.
+   - **A float32 copy is the same file each time on one platform, but not across platforms.** Written twice under
+     the same file name, the two copies were byte-identical, on macOS and in Linux arm64 (2 of 2 checkpoints each).
+     macOS's copies had the same size as Linux's but different bytes (torch 2.15.0 against 2.15.0+cpu); which
+     records differ was not examined.
+   - `torch.save` puts an archive's records under a folder named after the file, so copies under different names
+     always differ. The first run wrote its two copies as `-1` and `-2`; they differed only in that folder's name
+     (every record's CRC and size were equal, read from the zip directory). Under those names, the two Linux
+     containers, arm64 and emulated amd64, wrote identical copies, and macOS wrote the same two copies again a day
+     later.
+   - So a copy made on the user's machine could be checked against a digest pinned for its platform and file name,
+     with these versions of torch and mace-torch; S5 tried no other versions, and only one Mac. A copy made once and
+     published could be pinned as well.
 
 5. **float32 against float64, on the 69 crystals the checkpoints cover** (2 of the 71, Po and Rn, are elements
    MACE-MP-0 lacks). Largest differences:
@@ -146,6 +164,12 @@ Spike S5 (workbench plan, Phase 1, "S5 aiida-mlip with MACE"; it gates M11).
 7. **Pinned checkpoints work end to end.**
    - Both downloads matched the sha256 and size pinned in `s5_env.py` (2 of 2, each run). GitHub served them from
      `release-assets.githubusercontent.com`.
+   - A download is kept only if it matches. Every step that loads a checkpoint first checks the file it loads, and
+     refuses it otherwise: an original against its pin, a float32 copy against the sha256 recorded when S5 made it.
+     The offline tests cover each refusal.
+   - The first run checked only the downloads. In it, the AiiDA experiment, which ran last, hashed the files it used:
+     the originals equalled the pins, and the float32 copy equalled the one made in that run, on macOS and in Linux
+     arm64.
    - aiida-mlip's `ModelData.from_local` stores the file's sha256 as `model_hash`; it equalled the pin for both nodes
      made from the medium checkpoint.
    - Neither mace-torch nor aiida-mlip checks a digest when it downloads: mace-torch fetches by name into
@@ -202,16 +226,19 @@ Spike S5 (workbench plan, Phase 1, "S5 aiida-mlip with MACE"; it gates M11).
       input was not tried.
 
 11. **The time AiiDA adds to a short job.** Five single points (64 atoms, medium, CPU float64), one at a time,
-    caching off:
+    caching off, with a code that runs no probe:
 
-    | localhost poll interval | from submission to the end, median | the job's own commands, median | added |
+    | localhost poll interval | from submission to the end, median | the job's own commands, median | added, median |
     |---|---|---|---|
-    | 1 s (presto's) | 5.19 s | 3.34 s | 1.90 s |
-    | 0.1 s | 4.69 s | 3.32 s | 1.42 s |
+    | 1 s (presto's) | 4.10 s | 3.11 s | 0.95 s |
+    | 0.1 s | 3.85 s | 3.20 s | 0.61 s |
 
+    - The job's own commands are timed between two stamps that bracket all of them. The added time also holds up to
+      0.05 s of the driver's own polling and the start of the first stamp's Python (about 0.02 s on macOS, timed
+      separately).
     - The job's own time is almost all start-up: `janus` run directly took 3.01 to 3.57 s (3 runs), and janus-core's
       Python API computed the same single point in 0.17 to 0.18 s once the model was loaded.
-    - So with aiida-mlip 0.3.0 a 64-atom single point takes about 5 s, of which the calculation is a few per cent.
+    - So with aiida-mlip 0.3.0 a 64-atom single point takes about 4 s, of which the calculation is a few per cent.
       Jobs run side by side were not measured.
 
 12. **Linux.** Everything above that does not need MPS came out the same in the Linux arm64 container: the install,
@@ -221,8 +248,8 @@ Spike S5 (workbench plan, Phase 1, "S5 aiida-mlip with MACE"; it gates M11).
     - float32 against float64 gave differences of the same size: single points within 0.0045 meV/atom, 0.077 meV/Å
       and 3.6e-5 GPa (medium), and relaxed volumes with medians of 1.8e-5 to 3.1e-5 %. Its outliers differed from the
       Mac's: with the small checkpoint at fmax 0.01, O by 4.7 %; with the medium one, H by 0.20 %.
-    - AiiDA added 1.99 s to a short job at presto's poll interval and 1.31 s at 0.1 s; the jobs' own commands took
-      2.70 s and 2.68 s (medians of 5).
+    - AiiDA added 1.20 s to a short job at presto's poll interval and 0.52 s at 0.1 s; the jobs' own commands took
+      2.55 s and 2.57 s, and the whole jobs 3.75 s and 3.08 s (medians of 5).
     - The direct CPU float64 single point gave -340.18828566780985 eV on macOS, in Linux arm64 and in emulated Linux
       amd64, the same to every printed digit.
 
@@ -244,8 +271,9 @@ Checked against the workbench spec and plan; the decisions are the owner's to re
     added by us upstream". Whether it can be added in time was not tested.
   - aiida-mlip 0.3.0 counts a janus run that failed after writing its outputs as a success (item 10), and gives every
     other failure the same exit code (item 9).
-  - A 64-atom single point took about 5 s through AiiDA, of which about 1.4 to 2.0 s was AiiDA's and about 3 s
-    janus's start-up, against 0.17 to 0.18 s in a process that keeps the model loaded (items 11 and 12).
+  - A 64-atom single point took 3.1 to 4.1 s through AiiDA, of which 0.5 to 1.2 s was AiiDA's (less at a 0.1 s poll
+    interval than at presto's 1 s) and 2.6 to 3.2 s the job's own, almost all janus's start-up, against 0.17 to
+    0.18 s in a process that keeps the model loaded (items 11 and 12).
   - Whether any of these meets the condition is the owner's decision.
 - **D39 (caching on by default)** is to be revisited "if cached results are reused where users expected a fresh run".
   Read literally, the condition is met for aiida-mlip: every failure of these CalcJobs is reused by an identical later
@@ -263,8 +291,9 @@ Checked against the workbench spec and plan; the decisions are the owner's to re
     tolerance needs its source (AGENTS.md rule 2). The condition stays open.
   - "isolated janus environment if S5 allows": it works, with `PYTHONPATH` cleared by the Code (item 2).
   - "CPU wheels in the container": PyTorch's CPU index, with torch as a direct dependency (item 1).
-  - "weights checksummed at first launch": the downloaded checkpoints can be; a float32 copy made at first launch
-    cannot (item 4).
+  - "weights checksummed at first launch": the downloaded checkpoints can be. A float32 copy made at first launch
+    could be checked against a digest pinned per platform, which S5 showed for one Mac and one Linux image only
+    (item 4).
 - **The plan's M11** says "one CalcJob per batch". aiida-mlip 0.3.0 cannot do that (item 8). Claude's reading: M11 as
   written would need a batch CalcJob of our own or upstream, or a newer aiida-mlip, or one CalcJob per structure;
   that departs from the plan's text, which stands until the owner decides otherwise.
@@ -288,12 +317,15 @@ Claude's reading of the results. Where one touches a decision, the owner decides
   - a relaxation that ran out of steps finishes with exit 0, and only the log says it did not converge, so "cell
     relaxation not converged on stress" and "step limit reached" read `log_output` or recompute the forces;
   - every other failure is exit 305, so "species unknown to the model" reads the standard error or checks the
-    species against the model's elements before submitting (Po and Rn are not among MACE-MP-0's 89);
+    species before submitting against the model's element list, which mace-torch takes from the checkpoint
+    (`atomic_numbers`, `mace/calculators/mace.py:196-197`). Po and Rn are not on it: their errors, "84 is not in list"
+    and "86 is not in list", come from mace-torch's lookup in that list (`mace/tools/utils.py:107`). S5 did not read
+    the list itself;
   - and exit 0 does not mean janus succeeded (item 10): the check also reads janus's own exit status or standard
     error, which the job's append text could record (not tried).
 - **Caching:** an MLIP job that failed is reused by an identical one unless the job turns caching off (D39 above).
-- **MPS is a choice with a cost:** a float32 copy per checkpoint (made once and published, if its digest is to be
-  pinned), float32's path-sensitivity on molecular crystals, and slower relaxations of small cells; faster single
+- **MPS is a choice with a cost:** a float32 copy per checkpoint (with its digest pinned for macOS, or made once and
+  published), float32's path-sensitivity on molecular crystals, and slower relaxations of small cells; faster single
   points from 64 atoms up. The CPU in float64, the plan's default, has none of these.
 - **M17's first launch** installs about 1.07 GB for MLIP and its first MLIP job waits about 20 s for Python to compile
   the modules; compiling at install time (uv's `--compile-bytecode`) was not tried.
