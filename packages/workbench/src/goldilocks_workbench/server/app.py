@@ -1,0 +1,285 @@
+"""The server kit: the FastAPI app every form serves its agent with (plan, M2: "server kit"; D21.6; D3; hooks 17 and
+18; the carry-over list's row "SSE protocol and chat routes").
+
+A form gives ``create_app`` its settings, a function that builds its compiled agent graph on the checkpointer, and its
+model layer; ``serve`` runs the app on localhost. The kit opens the store and the checkpointer on the server's loop
+(``store``), wires the model layer's health to the notifier, and serves:
+
+- ``GET /api/status``: the one status (``server.status``);
+- ``GET /api/events``: the session owner's events and everyone's, as server-sent events (``server.notify``);
+- ``GET``, ``POST /api/projects`` and ``DELETE /api/projects/{key}``: the owner's projects;
+- ``GET``, ``POST /api/threads``, ``GET`` and ``DELETE /api/threads/{thread_id}``: the owner's conversations, with a
+  conversation's messages and pending card;
+- ``POST /api/threads/{thread_id}/turns`` and ``.../answers``: a turn or an answer, streamed as frames
+  (``server.conversations``);
+- the page's bundled assets, if the form gives their folder, at ``/``.
+
+**Identity only from the session** (hook 17): the owner of every request comes from ``session``, never from the
+request's body or path; a local form's session is its one user, the store's default owner. Chat (M18) gives its own
+session for its anonymous visitors. A thread or project of another owner is not found (404). Thread IDs are made by
+the store, never chosen by the client.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import uvicorn
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.sse import EventSourceResponse, ServerSentEvent
+from fastapi.staticfiles import StaticFiles
+from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from pydantic import BaseModel, ConfigDict, Field
+
+from goldilocks_workbench.models.layer import ModelLayer
+from goldilocks_workbench.models.outage import HealthChange
+from goldilocks_workbench.models.settings import Role
+from goldilocks_workbench.server.conversations import Conversations
+from goldilocks_workbench.server.frames import CardFrame, to_event
+from goldilocks_workbench.server.notify import ModelHealthEvent, Notifier
+from goldilocks_workbench.server.pauses import PauseKinds, UntypedPause
+from goldilocks_workbench.server.security import LocalSecurity, check_bind, write_launch_file
+from goldilocks_workbench.server.status import Status, collect
+from goldilocks_workbench.store.checkpointer import open_checkpointer
+from goldilocks_workbench.store.database import open_database, schema_version
+from goldilocks_workbench.store.index import Conversation, Index, NotFound, Project, Refused
+
+DB_NAME = "goldilocks.db"
+LAUNCH_FILE = "server.json"
+TEXT_LENGTH = 32_000
+
+_BODY = ConfigDict(extra="forbid", frozen=True)
+
+
+@dataclass(frozen=True)
+class ServerSettings:
+    form: str
+    version: str
+    data_dir: Path
+    """The form's data folder: the store's file and the launch file go here, 0700."""
+    port: int
+    token: str
+    host: str = "127.0.0.1"
+    static_dir: Path | None = None
+    reply_nodes: tuple[str, ...] = ("model",)
+    probe_every: float = 5.0
+
+
+class Kit:
+    """What the routes use, made in the lifespan on the server's loop."""
+
+    def __init__(self, settings: ServerSettings, index: Index, conversations: Conversations, layer: ModelLayer) -> None:
+        self.settings = settings
+        self.index = index
+        self.conversations = conversations
+        self.layer = layer
+        self.notifier = conversations.notifier
+
+
+Session = Callable[[Request, Kit], Awaitable[str]]
+
+
+@dataclass(frozen=True)
+class Owned:
+    """A conversation and the session owner it belongs to."""
+
+    owner: str
+    conversation: Conversation
+
+
+async def local_session(request: Request, kit: Kit) -> str:
+    """A local form's session: its one user, the store's default owner."""
+    return await kit.index.default_owner()
+
+
+class TurnIn(BaseModel):
+    model_config = _BODY
+    text: str = Field(min_length=1, max_length=TEXT_LENGTH)
+
+
+class AnswerIn(BaseModel):
+    model_config = _BODY
+    pause_id: str = Field(min_length=1, max_length=200)
+    answer: Any
+
+
+class ThreadIn(BaseModel):
+    model_config = _BODY
+    title: str = Field(default="New chat", max_length=TEXT_LENGTH)
+    project: str | None = Field(default=None, max_length=128)
+
+
+class ProjectIn(BaseModel):
+    model_config = _BODY
+    name: str = Field(min_length=1, max_length=200)
+    color: str = Field(default="", max_length=32)
+    description: str = Field(default="", max_length=2000)
+
+
+class HistoryEntry(BaseModel):
+    model_config = _BODY
+    role: str
+    text: str
+
+
+class ThreadOut(BaseModel):
+    model_config = _BODY
+    conversation: Conversation
+    messages: tuple[HistoryEntry, ...]
+    card: CardFrame | None = None
+
+
+def create_app(
+    settings: ServerSettings,
+    build_graph: Callable[[BaseCheckpointSaver[Any]], Any],
+    layer: ModelLayer,
+    *,
+    kinds: PauseKinds | None = None,
+    session: Session = local_session,
+) -> FastAPI:
+    """The form's app. ``build_graph`` gets the checkpointer and returns the compiled agent graph."""
+    database = settings.data_dir / DB_NAME
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        async with open_database(database) as db, open_checkpointer(database) as saver:
+            index = Index(db)
+            await index.default_owner()
+            notifier = Notifier()
+
+            def on_health(change: HealthChange) -> None:
+                notifier.publish(ModelHealthEvent(**change.__dict__))
+
+            layer.health.subscribe(on_health)
+            conversations = Conversations(
+                build_graph(saver),
+                kinds=kinds or PauseKinds(),
+                notifier=notifier,
+                health=layer.health,
+                probe=lambda role: layer.probe(Role(role)),
+                reply_nodes=settings.reply_nodes,
+                probe_every=settings.probe_every,
+            )
+            app.state.kit = Kit(settings, index, conversations, layer)
+            try:
+                yield
+            finally:
+                await conversations.close()
+
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(LocalSecurity, token=settings.token, port=settings.port)
+
+    def kit_of(request: Request) -> Kit:
+        kit: Kit = request.app.state.kit
+        return kit
+
+    async def owner_of(request: Request, kit: Kit = Depends(kit_of)) -> str:
+        return await session(request, kit)
+
+    async def owned(thread_id: str, kit: Kit = Depends(kit_of), owner: str = Depends(owner_of)) -> Owned:
+        """The session owner's conversation, checked before any response starts; 404 for another owner's."""
+        try:
+            return Owned(owner, await kit.index.conversation(owner, thread_id))
+        except NotFound as error:
+            raise HTTPException(404, "no such conversation") from error
+
+    @app.get("/api/status")
+    async def status(kit: Kit = Depends(kit_of)) -> Status:
+        version = await schema_version(kit.index.db)
+        return collect(settings.form, settings.version, kit.layer, version, kit.conversations.waiting())
+
+    @app.get("/api/events", response_class=EventSourceResponse)
+    async def events(kit: Kit = Depends(kit_of), owner: str = Depends(owner_of)) -> AsyncIterator[ServerSentEvent]:
+        async with kit.notifier.listen(owner) as queue:
+            while True:
+                yield to_event(await queue.get())
+
+    @app.get("/api/projects")
+    async def projects(kit: Kit = Depends(kit_of), owner: str = Depends(owner_of)) -> list[Project]:
+        return await kit.index.projects(owner)
+
+    @app.post("/api/projects")
+    async def create_project(body: ProjectIn, kit: Kit = Depends(kit_of), owner: str = Depends(owner_of)) -> Project:
+        return await kit.index.create_project(owner, body.name, body.color, body.description)
+
+    @app.delete("/api/projects/{key}")
+    async def delete_project(key: str, kit: Kit = Depends(kit_of), owner: str = Depends(owner_of)) -> dict[str, str]:
+        try:
+            await kit.index.delete_project(owner, key)
+        except NotFound as error:
+            raise HTTPException(404, "no such project") from error
+        except Refused as error:
+            raise HTTPException(409, str(error)) from error
+        return {"deleted": key}
+
+    @app.get("/api/threads")
+    async def threads(
+        project: str | None = None, kit: Kit = Depends(kit_of), owner: str = Depends(owner_of)
+    ) -> list[Conversation]:
+        return await kit.index.conversations(owner, project)
+
+    @app.post("/api/threads")
+    async def start_thread(body: ThreadIn, kit: Kit = Depends(kit_of), owner: str = Depends(owner_of)) -> Conversation:
+        try:
+            return await kit.index.start_conversation(owner, body.title, body.project)
+        except NotFound as error:
+            raise HTTPException(404, "no such project") from error
+
+    @app.get("/api/threads/{thread_id}")
+    async def thread(thread_id: str, kit: Kit = Depends(kit_of), mine: Owned = Depends(owned)) -> ThreadOut:
+        state = await kit.conversations.graph.aget_state({"configurable": {"thread_id": thread_id}})
+        messages = (state.values or {}).get("messages", [])
+        try:
+            card = await kit.conversations.pending_cards(thread_id)
+        except UntypedPause:
+            card = None
+        return ThreadOut(conversation=mine.conversation, messages=tuple(_history(messages)), card=card)
+
+    @app.delete("/api/threads/{thread_id}")
+    async def delete_thread(thread_id: str, kit: Kit = Depends(kit_of), mine: Owned = Depends(owned)) -> dict[str, str]:
+        async with kit.conversations.lock(thread_id):
+            await kit.conversations.graph.checkpointer.adelete_thread(thread_id)
+            await kit.index.delete_conversation(mine.owner, thread_id)
+        return {"deleted": thread_id}
+
+    @app.post("/api/threads/{thread_id}/turns", response_class=EventSourceResponse)
+    async def turn(
+        thread_id: str, body: TurnIn, kit: Kit = Depends(kit_of), mine: Owned = Depends(owned)
+    ) -> AsyncIterator[ServerSentEvent]:
+        await kit.index.touch_conversation(mine.owner, thread_id)
+        async for frame in kit.conversations.turn(mine.owner, thread_id, body.text):
+            yield to_event(frame)
+
+    @app.post("/api/threads/{thread_id}/answers", response_class=EventSourceResponse)
+    async def answer(
+        thread_id: str, body: AnswerIn, kit: Kit = Depends(kit_of), mine: Owned = Depends(owned)
+    ) -> AsyncIterator[ServerSentEvent]:
+        async for frame in kit.conversations.answer(mine.owner, thread_id, body.pause_id, body.answer):
+            yield to_event(frame)
+
+    if settings.static_dir is not None:
+        app.mount("/", StaticFiles(directory=settings.static_dir, html=True), name="page")
+    return app
+
+
+def serve(app: FastAPI, settings: ServerSettings) -> None:
+    """Run the app on localhost and write the launch file; refuses any other address (D21.6)."""
+    check_bind(settings.host)
+    write_launch_file(settings.data_dir / LAUNCH_FILE, settings.port, settings.token)
+    uvicorn.run(app, host=settings.host, port=settings.port, log_level="warning", proxy_headers=False)
+
+
+def _history(messages: list[Any]) -> list[HistoryEntry]:
+    """The conversation as the page shows it: the user's and the model's words, never tool results."""
+    entries = []
+    for message in messages:
+        if isinstance(message, HumanMessage):
+            entries.append(HistoryEntry(role="user", text=str(message.text)))
+        elif isinstance(message, AIMessage) and message.text:
+            entries.append(HistoryEntry(role="assistant", text=str(message.text)))
+    return entries
