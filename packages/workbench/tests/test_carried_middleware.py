@@ -1,6 +1,7 @@
 # Carried from stfc/goldilocks-agent tests/test_graph.py@ea757c7, changed: re-targeted at middleware.
-"""The predecessor's tests of the orphaned-call repair and the single system message, under middleware (plan, M2:
-"carried fix tests pass under middleware"; the carry-over list's row "Graph and server tests").
+"""The predecessor's tests of the orphaned-call repair, under middleware (plan, M2: "carried fix tests pass under
+middleware"; the carry-over list's row "Graph and server tests"), and new tests of the single system message, which the
+predecessor tested only for its experience-level text.
 
 Changes from the predecessor: the repair runs on LangChain messages and answers with the dispatch path's envelope;
 the incident's end-to-end test, which needed a cloud key, runs offline here on create_agent with a scripted model.
@@ -154,6 +155,57 @@ def test_the_model_gets_one_system_message_first() -> None:
     assert len(systems) == 1
     assert sent[0] is systems[0]
     assert sent[0].content == "You are Goldilocks.\n\nThis turn has used its tool calls: reply now."
+
+
+def test_content_blocks_are_kept_when_system_messages_are_joined() -> None:
+    model = Scripted(seen=[])
+    cached = SystemMessage(content=[{"type": "text", "text": "Skills: ...", "cache_control": {"type": "ephemeral"}}])
+
+    class AddsBlocks(AgentMiddleware[Any, Any, Any]):
+        def wrap_model_call(self, request: ModelRequest[Any], handler: Any) -> ModelResponse[Any]:
+            return handler(request.override(messages=[*request.messages, cached]))  # type: ignore[no-any-return]
+
+    agent = create_agent(
+        model, [], system_prompt="You are Goldilocks.", middleware=[AddsBlocks(), SingleSystemMessage()]
+    )
+    agent.invoke({"messages": [HumanMessage("hi")]})
+    sent = model.seen[-1][0]
+    assert isinstance(sent, SystemMessage)
+    assert sent.content == [
+        {"type": "text", "text": "You are Goldilocks."},
+        {"type": "text", "text": "\n\n"},
+        {"type": "text", "text": "Skills: ...", "cache_control": {"type": "ephemeral"}},
+    ]
+
+
+def test_in_the_documented_order_a_system_message_among_the_answers_hides_none() -> None:
+    """``[..., SingleSystemMessage(), RepairOrphanedToolCalls()]``: the repair sees the messages after the system
+    messages are taken out, so an answer after a stray system message still counts and is not answered twice."""
+    model = Scripted(seen=[])
+
+    class InsertsSystemMessage(AgentMiddleware[Any, Any, Any]):
+        def wrap_model_call(self, request: ModelRequest[Any], handler: Any) -> ModelResponse[Any]:
+            messages = list(request.messages)
+            position = next(i for i, m in enumerate(messages) if isinstance(m, ToolMessage))
+            messages.insert(position, SystemMessage("a note"))
+            return handler(request.override(messages=messages))  # type: ignore[no-any-return]
+
+    agent = create_agent(
+        model, [], middleware=[InsertsSystemMessage(), SingleSystemMessage(), RepairOrphanedToolCalls()]
+    )
+    agent.invoke(
+        {
+            "messages": [
+                HumanMessage("hi"),
+                AIMessage("", tool_calls=[call("c1", "a")]),
+                ToolMessage('{"result": 1}', tool_call_id="c1"),
+                HumanMessage("and?"),
+            ]
+        }
+    )
+    sent = model.seen[-1]
+    assert [m.tool_call_id for m in sent if isinstance(m, ToolMessage)] == ["c1"]
+    assert sum(isinstance(m, SystemMessage) for m in sent) == 1
 
 
 def test_a_model_call_with_one_system_message_is_left_as_it_is() -> None:

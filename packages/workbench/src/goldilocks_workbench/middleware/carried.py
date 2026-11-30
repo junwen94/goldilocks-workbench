@@ -1,7 +1,12 @@
 # Carried from stfc/goldilocks-agent src/goldilocks_agent/graph.py@ea757c7 (edcb5ee, 5a037d8), changed.
 """Two of the predecessor's fixes as agent middleware (plan, M2: "the carried fixes as middleware (orphan repair,
-single system message, parallel-call split)"; D3: "Behaviour that the hand-built graph implements in its own code
-moves to" middleware; the carry-over list's rows "Single system message" and "Orphaned tool-call repair").
+single system message, parallel-call split)"; D3, whose list of what the hand-built graph's behaviour moves to names
+LangChain's built-in middleware; the carry-over list's rows "Single system message" and "Orphaned tool-call repair").
+
+The order in an agent's middleware list: ``[..., SingleSystemMessage(), RepairOrphanedToolCalls()]``, after any
+middleware that changes the messages. create_agent runs the first middleware outermost, so the last sees the request
+the model gets; the repair goes last, so that it sees the messages after the system messages have been taken out of
+them, and a system message between a model message and its tool answers does not hide an answer.
 
 **One system message, first** (edcb5ee). Some chat templates, such as the Hugging Face templates a vLLM server uses,
 refuse a system message that is not the first, so every system message of a model call is joined, in order, into the
@@ -15,7 +20,8 @@ checkpointed it fails the thread on every later call. Each call left without an 
 after the answers that did land. As in the predecessor, the repair is made on the messages of each model call and
 never written back to the state, so it costs little to redo and it heals threads that were already broken. It is also
 prevented at the source: the server answers a pending card with a rejection when the user types instead
-(``server.pauses``; the plan's "text typed at a pending card counts as a rejection with feedback").
+(``server.pauses``; the plan's "text typed at a pending card counts as a rejection with feedback"). A tool call with
+no ID gets an answer with the ID "", where the predecessor's repair stopped with a ``KeyError``.
 
 The third carried fix, the parallel-call split, is in the model layer (``models.split``): the pieces of a streamed
 reply are joined inside the chat model, before any middleware sees the message.
@@ -44,8 +50,8 @@ INTERRUPTED: Final = (
 
 
 class SingleSystemMessage(AgentMiddleware[Any, Any, Any]):
-    """Joins every system message of a model call into one, first. It goes last in an agent's middleware list:
-    create_agent runs the first one outermost, and this one must see what the others add."""
+    """Joins every system message of a model call into one, first. It goes after any middleware that adds messages,
+    and before ``RepairOrphanedToolCalls`` (the module's docstring)."""
 
     def wrap_model_call(self, request: ModelRequest[Any], handler: Handler) -> ModelResponse[Any]:
         return handler(single_system_message(request))
@@ -55,8 +61,8 @@ class SingleSystemMessage(AgentMiddleware[Any, Any, Any]):
 
 
 class RepairOrphanedToolCalls(AgentMiddleware[Any, Any, Any]):
-    """Answers, for the model call only, each tool call whose answer never landed. It goes after any middleware that
-    changes the messages, for the same reason."""
+    """Answers, for the model call only, each tool call whose answer never landed. It goes last (the module's
+    docstring)."""
 
     def wrap_model_call(self, request: ModelRequest[Any], handler: Handler) -> ModelResponse[Any]:
         return handler(request.override(messages=repair_orphaned_tool_calls(request.messages)))
@@ -66,12 +72,24 @@ class RepairOrphanedToolCalls(AgentMiddleware[Any, Any, Any]):
 
 
 def single_system_message(request: ModelRequest[Any]) -> ModelRequest[Any]:
-    """The request with its system message and any system messages among its messages joined into one, in order."""
+    """The request with its system message and any system messages among its messages joined into one, in order. Text
+    contents are joined as text; if any is a list of content blocks, the blocks are kept, in order, with a text block
+    between messages, so that no block, and no provider field such as a cache marker, is lost."""
     inline = [message for message in request.messages if isinstance(message, SystemMessage)]
     if not inline:
         return request
-    parts = [str(message.text) for message in ([request.system_message] if request.system_message else []) + inline]
-    joined = SystemMessage("\n\n".join(part for part in parts if part))
+    systems = ([request.system_message] if request.system_message else []) + inline
+    contents = [message.content for message in systems if message.content]
+    joined: SystemMessage
+    if all(isinstance(content, str) for content in contents):
+        joined = SystemMessage("\n\n".join(str(content) for content in contents))
+    else:
+        blocks: list[str | dict[Any, Any]] = []
+        for content in contents:
+            if blocks:
+                blocks.append({"type": "text", "text": "\n\n"})
+            blocks.extend([{"type": "text", "text": content}] if isinstance(content, str) else content)
+        joined = SystemMessage(content=blocks)
     others: list[AnyMessage] = [message for message in request.messages if not isinstance(message, SystemMessage)]
     return request.override(system_message=joined, messages=others)
 

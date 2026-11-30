@@ -9,6 +9,8 @@ another's rows, and that a deleted project's conversations move to the default p
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import os
 import stat
 import threading
 from collections.abc import Awaitable, Callable
@@ -22,6 +24,8 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from goldilocks_workbench.store import (
     DEFAULT_PROJECT,
     LOCAL_OWNER,
+    MIGRATIONS,
+    Conversation,
     Index,
     NotFound,
     Refused,
@@ -271,3 +275,188 @@ def test_the_checkpointer_serves_other_threads_through_its_loop_and_refuses_sync
     reached, value = asyncio.run(go())
     assert reached
     assert value is None
+
+
+# The review of stage 2: transactions, foreign keys, migrations, permissions and the serializer.
+
+
+def test_a_failed_write_leaves_no_lock_for_the_checkpointer(tmp_path: Path) -> None:
+    path = tmp_path / "goldilocks.db"
+
+    async def go() -> float:
+        async with open_database(path) as db, open_checkpointer(path) as saver:
+            index = Index(db)
+            with pytest.raises(NotFound):
+                await index.create_project("no-such-owner", "x")
+            assert not db.in_transaction
+            config: Any = {"configurable": {"thread_id": "t", "checkpoint_ns": ""}}
+            checkpoint: Any = {
+                "v": 1,
+                "id": "c1",
+                "ts": "2026-11-30T00:00:00+00:00",
+                "channel_values": {},
+                "channel_versions": {},
+                "versions_seen": {},
+                "updated_channels": None,
+            }
+            started = asyncio.get_running_loop().time()
+            await saver.aput(config, checkpoint, {}, {})
+            return asyncio.get_running_loop().time() - started
+
+    assert asyncio.run(go()) < 1.0
+
+
+def test_a_cancelled_write_is_rolled_back(tmp_path: Path) -> None:
+    path = tmp_path / "goldilocks.db"
+
+    async def go() -> list[bool]:
+        async with open_database(path) as db:
+            index = Index(db)
+            owner = await index.default_owner()
+            left_open = []
+            for ticks in range(6):  # cancel at each point of the write in turn
+                task = asyncio.create_task(index.start_conversation(owner, "maybe"))
+                for _ in range(ticks):
+                    await asyncio.sleep(0)
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+                await index.conversations(owner)  # waits for the lock, so for any rollback
+                left_open.append(db.in_transaction)
+            return left_open
+
+    assert asyncio.run(go()) == [False] * 6
+
+
+def test_a_deleted_project_never_takes_a_conversation_with_it(tmp_path: Path) -> None:
+    path = tmp_path / "goldilocks.db"
+
+    async def go() -> tuple[int, int]:
+        async with open_database(path) as db:
+            index = Index(db)
+            owner = await index.default_owner()
+            projects = [await index.create_project(owner, f"p{n}") for n in range(6)]
+            work: list[Awaitable[object]] = []
+            for project in projects:
+                work.append(index.start_conversation(owner, "racing", project.key))
+                work.append(index.delete_project(owner, project.key))
+            results = await asyncio.gather(*work, return_exceptions=True)
+            started = sum(1 for result in results if isinstance(result, Conversation))
+            return started, len(await index.conversations(owner))
+
+    started, kept = asyncio.run(go())
+    assert started == kept
+
+
+def test_the_foreign_keys_restrict_deletes(tmp_path: Path) -> None:
+    path = tmp_path / "goldilocks.db"
+
+    async def go() -> None:
+        async with open_database(path) as db:
+            index = Index(db)
+            owner = await index.default_owner()
+            await index.start_conversation(owner, "kept")
+            with pytest.raises(aiosqlite.IntegrityError):
+                await db.execute("DELETE FROM projects WHERE owner = ?", (owner,))
+
+    asyncio.run(go())
+
+
+def test_a_migration_that_rebuilds_a_table_keeps_the_rows_that_point_to_it(tmp_path: Path) -> None:
+    """SQLite's way to change a table: create a new one, copy, drop the old, rename. With foreign keys on, the drop
+    would delete or refuse the rows pointing to it; the migration runs with them off and checks them before it
+    commits."""
+    path = tmp_path / "goldilocks.db"
+    rebuild = Migration(
+        2,
+        "projects get a position",
+        """
+        CREATE TABLE projects_new (
+            owner TEXT NOT NULL REFERENCES owners (key) ON DELETE RESTRICT,
+            key TEXT NOT NULL, name TEXT NOT NULL, color TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT '', is_default INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (owner, key));
+        INSERT INTO projects_new (owner, key, name, color, description, is_default, created_at)
+            SELECT owner, key, name, color, description, is_default, created_at FROM projects;
+        DROP TABLE projects;
+        ALTER TABLE projects_new RENAME TO projects
+        """,
+    )
+
+    async def go() -> tuple[int, bool, int]:
+        async with open_database(path) as db:
+            index = Index(db)
+            owner = await index.default_owner()
+            for number in range(3):
+                await index.start_conversation(owner, f"chat {number}")
+        async with open_database(path, (*MIGRATIONS, rebuild)) as db:
+            kept = len(await Index(db).conversations(LOCAL_OWNER))
+            cursor = await db.execute("PRAGMA foreign_keys")
+            on = bool((await cursor.fetchone())[0])  # type: ignore[index]
+            return kept, on, await schema_version(db)
+
+    kept, foreign_keys_on, version = asyncio.run(go())
+    assert (kept, foreign_keys_on, version) == (3, True, 2)
+    copy = path.with_name("goldilocks.db.before-v2")
+    assert copy.exists()
+    assert stat.S_IMODE(copy.stat().st_mode) == 0o600
+
+
+def test_a_migration_another_process_ran_meanwhile_is_not_run_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import goldilocks_workbench.store.database as database
+
+    path = tmp_path / "goldilocks.db"
+    run(path, lambda index: index.default_owner())  # the other process got there first
+    real = database.schema_version
+    calls = [0]
+
+    async def stale_first(db: aiosqlite.Connection) -> int:
+        calls[0] += 1
+        return 0 if calls[0] == 1 else await real(db)
+
+    monkeypatch.setattr(database, "schema_version", stale_first)
+
+    async def go() -> int:
+        async with aiosqlite.connect(path) as db:
+            return await database.migrate(db)
+
+    assert asyncio.run(go()) == latest_version()
+
+
+def test_existing_folder_and_side_files_are_narrowed_and_open_files_stay_private(tmp_path: Path) -> None:
+    folder = tmp_path / "data"
+    folder.mkdir(mode=0o755)
+    folder.chmod(0o755)
+    path = folder / "goldilocks.db"
+    for suffix in ("-wal", "-shm"):
+        side = folder / f"goldilocks.db{suffix}"
+        side.touch()
+        side.chmod(0o644)
+        side.unlink()  # a crash's leftovers are tested below without content SQLite would misread
+    stale = folder / "goldilocks.db-journal"
+    stale.write_bytes(b"")
+    stale.chmod(0o644)
+
+    async def go() -> dict[str, int]:
+        async with open_database(path) as db, open_checkpointer(path):
+            index = Index(db)
+            await index.start_conversation(await index.default_owner(), "chat")
+            return {file.name: stat.S_IMODE(file.stat().st_mode) for file in folder.iterdir()}
+
+    modes = asyncio.run(go())
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+    assert {"goldilocks.db", "goldilocks.db-wal", "goldilocks.db-shm"} <= set(modes)
+    assert set(modes.values()) == {0o600}, modes
+
+
+def test_a_checkpoint_naming_a_function_is_not_run(tmp_path: Path) -> None:
+    """A planted checkpoint whose msgpack names ``os.getenv`` must not call it (the strict serializer)."""
+    import ormsgpack
+
+    from goldilocks_workbench.store import serializer
+
+    planted = ormsgpack.packb(ormsgpack.Ext(0, ormsgpack.packb(("os", "getenv", "HOME"))))
+    loaded = serializer().loads_typed(("msgpack", planted))
+    assert loaded != os.environ.get("HOME")

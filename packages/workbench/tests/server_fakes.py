@@ -53,7 +53,7 @@ def app_client(tmp_path: Path, *script: Any, **settings: Any) -> Iterator[tuple[
             layer.model(Role.DRIVER),
             [choose_structure],
             system_prompt="You are Goldilocks.",
-            middleware=[RepairOrphanedToolCalls(), SingleSystemMessage()],
+            middleware=[SingleSystemMessage(), RepairOrphanedToolCalls()],
             checkpointer=saver,
         )
 
