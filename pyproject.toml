@@ -14,16 +14,12 @@ environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
 dev = [
   # Spikes only (S1 compares ChatOllama with ChatLiteLLM); never a runtime dependency of a form.
   "langchain-ollama~=1.2.0",
-  # Spikes only (S4 restarts the server on the SQLite checkpointer); M2 adds it to the forms when it builds the store.
-  "langgraph-checkpoint-sqlite~=3.1.3",
   "mypy~=2.4.1",
   "pytest~=9.2.0",
   "ruff~=0.17.6",
   # tools/checks/budgets.py counts with qwen3.8 27B's tokenizer (owner's decision 15). No form imports it; the forms
   # already get this locked version through litellm.
   "tokenizers~=0.23.3",
-  # Spikes only (S2 runs a FastAPI app under it); M2 adds it to the forms when it builds the server.
-  "uvicorn~=0.54.0",
 ]
 
 [tool.ruff]
@@ -33,14 +29,19 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "RUF"]
 
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI's dependencies are declared as argument defaults (the server kit, plan M2).
+extend-immutable-calls = ["fastapi.Depends"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["goldilocks_ada", "goldilocks_agent", "goldilocks_chat", "goldilocks_workbench"]
 
 [tool.mypy]
 strict = true
 python_version = "3.12"
-# spikes/S1 to spikes/S5 and spikes/S6a-S9 hold scripts that import each other by plain name (s1_common, ...), as they run.
-mypy_path = ["packages/workbench/src", "packages/chat/src", "packages/ada/src", "packages/agent/src", "spikes/S1", "spikes/S2", "spikes/S3", "spikes/S4", "spikes/S5", "spikes/S6a-S9"]
+# spikes/S1 to spikes/S5 and spikes/S6a-S9 hold scripts that import each other by plain name (s1_common, ...), as they run;
+# packages/workbench/tests holds helper modules its tests import by name (model_fakes, ...; its conftest.py).
+mypy_path = ["packages/workbench/src", "packages/workbench/tests", "packages/chat/src", "packages/ada/src", "packages/agent/src", "spikes/S1", "spikes/S2", "spikes/S3", "spikes/S4", "spikes/S5", "spikes/S6a-S9"]
 explicit_package_bases = true
 files = ["packages", "tools/checks", "spikes"]
 

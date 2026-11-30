@@ -8,13 +8,25 @@ requires-python = ">=3.12,<3.13"
 # package here: goldilocks-chat and goldilocks-ada depend on this package (AGENTS.md, rule 4; ada D8;
 # tools/checks/light_env.py).
 # langchain-core: registry tools are LangChain tools (D10); langgraph: the dispatch path lets LangGraph's interrupt
-# through (plan, M1). Both are in the plan's package table for this package.
+# through (plan, M1). Both are in the plan's package table for this package. litellm: the model layer tells its errors
+# apart (plan, M2); it came already through langchain-litellm, at this version. httpx: the model layer asks Ollama
+# whether it is back after an outage (D33.4); it came already through litellm and fastapi's test client. langchain: the
+# carried fixes are agent middleware (plan, M2), and the light agent factory uses create_agent (ada D3, A1); it is in the
+# plan's package table for this package and came already through deepagents, at this version. langgraph-checkpoint-sqlite
+# and aiosqlite: the store and its checkpointer (plan, M2); the root's dev group held the first for S4 until now.
+# uvicorn: the server kit runs the app on localhost (D21.6); the root's dev group held it for S2 until now.
 dependencies = [
+  "aiosqlite~=0.22.1",
   "fastapi~=0.165.0",
+  "httpx~=0.27.2",
+  "langchain~=1.5.2",
   "langchain-core~=1.8.5",
   "langchain-litellm~=0.4.0",
   "langgraph~=1.2.24",
+  "langgraph-checkpoint-sqlite~=3.1.3",
+  "litellm~=1.83.0",
   "pydantic~=2.14.4",
+  "uvicorn~=0.54.0",
 ]
 
 [build-system]

@@ -36,7 +36,7 @@ check tests: ok (35 cases)
 english-only: ok
 
 == NOTICE (tools/checks/notice.sh)
-notice: ok (8 carried files)
+notice: ok (15 carried files)
 
 == Markdown links (tools/checks/md_links.sh)
 md-links: ok
@@ -47,10 +47,10 @@ uv sync --locked --all-packages: ok
 ruff check: ok
 ruff format --check: ok
 mypy (strict): ok
-pytest: ok (1020 passed)
+pytest: ok (1157 passed)
 
 == import boundary (tools/checks/import_boundary.py)
-import-boundary: ok (41 files)
+import-boundary: ok (76 files)
 
 == registry sync (tools/checks/registry_sync.py)
 registry-sync: ok (0 modules, 0 tools; no tool reaches the model layer)
