@@ -55,3 +55,7 @@ comments, such as JSON, is recorded here only. tools/checks/notice.sh checks bot
 - packages/workbench/src/goldilocks_workbench/models/options.py <- src/goldilocks_agent/graph.py@ea757c7
 - packages/workbench/src/goldilocks_workbench/models/split.py <- src/goldilocks_agent/graph.py@ea757c7
 - packages/workbench/tests/test_carried_model_fixes.py <- tests/test_graph.py@ea757c7
+- packages/workbench/src/goldilocks_workbench/middleware/carried.py <- src/goldilocks_agent/graph.py@ea757c7
+- packages/workbench/src/goldilocks_workbench/store/index.py <- src/goldilocks_agent/store.py@ea757c7
+- packages/workbench/tests/test_carried_middleware.py <- tests/test_graph.py@ea757c7
+- packages/workbench/tests/test_store.py <- tests/test_store.py@ea757c7
