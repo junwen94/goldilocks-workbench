@@ -16,7 +16,7 @@ from model_fakes import connection_error, reply
 from server_fakes import HEADERS, ORIGIN, TOKEN, app_client, events, new_thread, picked, post_events
 
 from goldilocks_workbench.models import ModelLayer
-from goldilocks_workbench.server import ServerSettings, create_app
+from goldilocks_workbench.server import ServerSettings, TextFrame, create_app
 from goldilocks_workbench.server.app import Kit
 
 CHOOSE_CALL = reply("", [("call-1", "choose_structure", '{"formula": "GaAs"}')])
@@ -337,3 +337,129 @@ def test_history_is_read_from_the_checkpointer_after_a_restart(tmp_path: Path) -
             client, f"/api/threads/{thread}/answers", {"pause_id": pause_id, "answer": {"choice": "mp-2534"}}
         )
         assert frames[-1][1]["status"] == "finished"
+
+
+def test_a_model_that_answers_the_probe_but_fails_again_is_not_announced_again(tmp_path: Path) -> None:
+    """Ollama up but unable to load the model: the probe answers, the resumed call fails. Nothing is said again, and
+    the resumes back off."""
+    script = [connection_error()] * 30
+    with app_client(tmp_path, *script) as (client, fake, layer):
+        layer.probe = lambda role: True  # type: ignore[method-assign]
+        thread = new_thread(client)
+        received: list[dict[str, Any]] = []
+        kit = client.app.state.kit  # type: ignore[attr-defined]
+
+        async def collect() -> None:
+            async with kit.notifier.listen("local") as queue:
+                while True:
+                    received.append((await queue.get()).model_dump(mode="json"))
+
+        portal_task = client.portal.start_task_soon(collect)  # type: ignore[union-attr]
+        post_events(client, f"/api/threads/{thread}/turns", {"text": "hi"})
+        time.sleep(0.5)  # 50 probe intervals of 0.01 s
+        portal_task.cancel()
+        states = [event["state"] for event in received if event["type"] == "run_state"]
+        health = [event["health"] for event in received if event["type"] == "model_health"]
+        assert states == ["waiting_for_model"]
+        assert health == ["down"]
+        attempts = len(fake.requests)
+        assert 3 < attempts <= 3 * 7, attempts  # backed off: at most a few resumes in half a second
+        assert client.get("/api/status").json()["waiting_for_model"] == [thread]
+
+
+def test_the_server_opens_the_event_log_in_its_data_folder(tmp_path: Path) -> None:
+    with app_client(tmp_path, reply("hi")) as (client, _, _):
+        thread = new_thread(client)
+        post_events(client, f"/api/threads/{thread}/turns", {"text": "hi"})
+    log = tmp_path / "data" / "model-calls.jsonl"
+    assert [json.loads(line)["outcome"] for line in log.read_text().splitlines()] == ["ok"]
+
+
+def test_a_second_server_on_the_same_data_folder_is_refused(tmp_path: Path) -> None:
+    with app_client(tmp_path):
+        with pytest.raises(RuntimeError, match="another server"), app_client(tmp_path):
+            pass
+
+
+def test_the_launch_file_names_a_bound_port_and_goes_when_the_server_stops(tmp_path: Path) -> None:
+    import socket
+
+    from goldilocks_workbench.server.app import launched
+
+    settings = ServerSettings(form="test", version="0", data_dir=tmp_path / "data", port=0, token=TOKEN)
+    path = tmp_path / "data" / "server.json"
+    with launched(settings) as listening:
+        assert listening.getsockname()[0] == "127.0.0.1"
+        assert json.loads(path.read_text())["token"] == TOKEN
+    assert not path.exists()
+    taken = socket.socket()
+    taken.bind(("127.0.0.1", 0))
+    port = taken.getsockname()[1]
+    try:
+        busy = ServerSettings(form="test", version="0", data_dir=tmp_path / "data", port=port, token=TOKEN)
+        with pytest.raises(OSError), launched(busy):
+            pass
+        assert not path.exists()
+    finally:
+        taken.close()
+
+
+def test_only_the_reply_nodes_text_reaches_the_chat(tmp_path: Path) -> None:
+    from langchain_core.messages import AIMessage
+
+    from goldilocks_workbench.models import ModelHealth
+    from goldilocks_workbench.server.conversations import Conversations
+    from goldilocks_workbench.server.notify import Notifier
+    from goldilocks_workbench.server.pauses import PauseKinds
+
+    class Graph:
+        async def astream(self, *args: Any, **kwargs: Any) -> Any:
+            yield "messages", (AIMessage("the router's JSON"), {"langgraph_node": "tools"})
+            yield "messages", (AIMessage("the reply"), {"langgraph_node": "model"})
+
+        async def aget_state(self, config: Any) -> Any:
+            class State:
+                interrupts: tuple[Any, ...] = ()
+
+            return State()
+
+    talk = Conversations(Graph(), kinds=PauseKinds(), notifier=Notifier(), health=ModelHealth(), probe=lambda r: True)
+
+    async def go() -> list[str]:
+        return [frame.text async for frame in talk.turn("me", "t", "hi") if isinstance(frame, TextFrame)]
+
+    import asyncio
+
+    assert asyncio.run(go()) == ["the reply"]
+
+
+def test_the_status_command_prints_each_role_and_what_waits() -> None:
+    from datetime import UTC, datetime
+
+    from goldilocks_workbench.models import RoleUsage
+    from goldilocks_workbench.server.status import RoleStatus, Status, render
+
+    status = Status(
+        form="goldilocks-agent",
+        version="0.1.0",
+        store_schema_version=1,
+        waiting_for_model=("t1",),
+        models={
+            "driver": RoleStatus(
+                model="ollama_chat/qwen3.8:27b",
+                health="down",
+                since=datetime(2026, 11, 30, 9, 5, tzinfo=UTC),
+                reason="APIConnectionError",
+                usage=RoleUsage(calls=4, retries=2, failures=3, input_tokens=12, output_tokens=3, unknown_usage=1),
+            ),
+            "router": RoleStatus(model="ollama_chat/qwen3.8:27b", health="up", usage=RoleUsage()),
+        },
+    )
+    assert render(status).splitlines() == [
+        "goldilocks-agent 0.1.0",
+        "store schema version 1",
+        "driver: ollama_chat/qwen3.8:27b, NOT ANSWERING since 2026-11-30 09:05 (APIConnectionError); 4 calls "
+        "(2 retries, 3 failed), 12 tokens in, 3 out, 1 with no count",
+        "router: ollama_chat/qwen3.8:27b, answering; 0 calls (0 retries, 0 failed), 0 tokens in, 0 out",
+        "1 conversation(s) wait for a model",
+    ]

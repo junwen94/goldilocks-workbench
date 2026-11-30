@@ -6,7 +6,7 @@ forms reach models through one configurable layer: LangChain chat models, with l
 (``models.options``), the explicit ``num_ctx`` and reply size (``models.settings``), and the layer's meter, health,
 retry policy, key and recordings. ``probe`` asks whether a role's model answers again after an outage, for the
 server's resume (D33.4): an Ollama server is asked its version, which is not a model call; any other model is sent a
-one-token request, which is, and is counted like any other.
+one-token request, one attempt with a timeout of ``PROBE_TIMEOUT_S``, which is a model call and is counted.
 """
 
 from __future__ import annotations
@@ -62,7 +62,11 @@ class ModelLayer:
             if settings.ollama and settings.base:
                 response = httpx.get(f"{settings.base.rstrip('/')}/api/version", timeout=PROBE_TIMEOUT_S)
                 return response.status_code == 200
-            self.model(role).bind(max_tokens=1).invoke("ping")
+            # One attempt, with the probe's timeout: the role's retries and its long timeout would hold the waiter.
+            quick = self.model(role).model_copy(
+                update={"retry": RetryPolicy(waits=()), "request_timeout": PROBE_TIMEOUT_S}
+            )
+            quick.bind(max_tokens=1).invoke("ping")
         except Exception:
             return False
         return True

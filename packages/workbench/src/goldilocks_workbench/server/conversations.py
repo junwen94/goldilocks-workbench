@@ -10,9 +10,11 @@
   for one pause cannot both pass (S4, "What this means for M2").
 - **The end of a run**: a card frame with every pending pause and ``end`` "paused"; or ``end`` "finished". A model
   outage (``models.outage.ModelOutage``) gives the outage frame and ``end`` "waiting_for_model": the thread waits for
-  that role's model, the server asks each role that is down whether it answers every ``probe_every`` seconds, and when
-  the thread's role answers its run resumes from its checkpoint by itself, its frames going to the owner's events
-  (``server.notify``). Any other error gives its kind only, never its message, which may quote the request.
+  that role's model, the server probes the roles its waiting threads need every ``probe_every`` seconds, at once, and
+  when a thread's role answers its run resumes from its checkpoint by itself, its frames going to the owner's events
+  (``server.notify``). The probe does not mark a model up; the resumed run's model call does, if it succeeds. If it
+  fails again, as when Ollama answers but cannot load the model, nothing is said again and the next resume waits twice
+  as long, up to ``MAX_WAIT_S``. Any other error gives its kind only, never its message, which may quote the request.
 - **Bookkeeping before frames**: a run's state is recorded, and its events published, before its last frames are
   yielded, since a client that goes away closes the stream at a yield and nothing after it would run.
 - **Waiting lives in memory.** After a restart, a thread that waited for a model is found by the start-up catch-up of
@@ -54,10 +56,18 @@ LOG: Final = logging.getLogger(__name__)
 Frame = TextFrame | ToolStatusFrame | CardFrame | RefusedFrame | OutageFrame | ErrorFrame | EndFrame
 
 
+MAX_WAIT_S: Final = 300.0
+"""The longest wait between two resumes of a run whose model answered the probe but failed again (Claude's choice)."""
+
+
 @dataclass(frozen=True)
 class Waiting:
     owner: str
     role: str
+    tries: int = 0
+    """Resumes that met the outage again."""
+    next_try: float = 0.0
+    """The loop's time before which the run is not resumed again."""
 
 
 class Conversations:
@@ -159,7 +169,9 @@ class Conversations:
 
     # A run, as frames.
 
-    async def _run(self, owner: str, thread_id: str, given: Any) -> AsyncIterator[Frame]:
+    async def _run(
+        self, owner: str, thread_id: str, given: Any, resumed: Waiting | None = None
+    ) -> AsyncIterator[Frame]:
         config = _config(thread_id)
         last: list[Frame]
         try:
@@ -168,6 +180,13 @@ class Conversations:
                     yield frame
             state = await self.graph.aget_state(config)
         except ModelOutage as outage:
+            if resumed is not None and resumed.role == outage.role:
+                # The probe answered but the model did not: nothing changed for the user, so nothing is said again,
+                # and the next resume waits twice as long, up to MAX_WAIT_S.
+                tries = resumed.tries + 1
+                wait = min(self.probe_every * 2**tries, MAX_WAIT_S)
+                self._waiting[thread_id] = Waiting(owner, outage.role, tries, asyncio.get_running_loop().time() + wait)
+                return
             self._waiting[thread_id] = Waiting(owner, outage.role)
             change = self.health.down().get(outage.role)
             self.notifier.publish(RunStateEvent(thread_id=thread_id, state="waiting_for_model"), owner)
@@ -251,13 +270,12 @@ class Conversations:
             self._waiter.add_done_callback(_log_failure)
 
     async def _resume_when_back(self) -> None:
+        loop = asyncio.get_running_loop()
         while self._waiting:
-            for role, change in self.health.down().items():
-                if await self._answers(role):
-                    self.health.mark_up(role, change.model)
-            down = self.health.down()
+            roles = sorted({waiting.role for waiting in self._waiting.values()})
+            answers = dict(zip(roles, await asyncio.gather(*(self._answers(role) for role in roles)), strict=True))
             for thread_id, waiting in sorted(self._waiting.items()):
-                if waiting.role not in down:
+                if answers[waiting.role] and waiting.next_try <= loop.time():
                     await self._resume(thread_id, waiting)
             if self._waiting:
                 await asyncio.sleep(self.probe_every)
@@ -275,7 +293,7 @@ class Conversations:
                 return  # deleted, or resumed by a turn of its own meanwhile
             self._waiting.pop(thread_id)
             try:
-                async for frame in self._run(waiting.owner, thread_id, None):
+                async for frame in self._run(waiting.owner, thread_id, None, resumed=waiting):
                     self.notifier.publish(ThreadFrameEvent(thread_id=thread_id, frame=frame), waiting.owner)
             except Exception as error:
                 LOG.warning("resuming thread %s failed with %s", thread_id, type(error).__name__)

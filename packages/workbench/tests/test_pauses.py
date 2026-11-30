@@ -70,7 +70,7 @@ def test_an_answer_is_checked_strictly_with_every_problem_at_once() -> None:
         check_answer(shown, {"choice": 1, "feedback": 2, "other": 3}, KINDS)
     assert len(refused.value.problems) == 3
     assert any(problem.startswith("other:") for problem in refused.value.problems)
-    bad_answers: list[object] = ["a", None, [], {"choice": True}, {"choice": "a", "feedback": "x" * 4001}]
+    bad_answers: list[object] = ["a", None, [], {"choice": True}, {"choice": "a", "feedback": "x" * 32_001}]
     bad_answers.append({"choice": float("nan")})
     for bad in bad_answers:
         with pytest.raises(AnswerRefused):
@@ -104,7 +104,9 @@ def test_text_rejects_each_kind_with_feedback() -> None:
     assert rejection(chosen, "the rocksalt one", KINDS) == {"choice": None, "feedback": "the rocksalt one"}
     confirm = card(pending({"kind": "confirm", "payload": {"title": "Run it"}}), KINDS)
     assert rejection(confirm, "not now", KINDS) == {"decision": "reject", "arguments": None, "feedback": "not now"}
-    assert len(rejection(confirm, "x" * 10_000, KINDS)["feedback"]) == 4000
+    assert len(rejection(confirm, "x" * 32_000, KINDS)["feedback"]) == 32_000  # never cut
+    with pytest.raises(AnswerRefused):
+        rejection(confirm, "x" * 32_001, KINDS)
 
 
 class Rating(BaseModel):

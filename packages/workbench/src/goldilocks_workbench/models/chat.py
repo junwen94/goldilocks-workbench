@@ -126,7 +126,8 @@ class RoleChatModel(ChatLiteLLM):
         attempt = 1
         refreshed = False
         while True:
-            sent = self._with_key(request, refreshed)
+            # A key's fetch may wait on the network: off the event loop.
+            sent = request if self.credential is None else await asyncio.to_thread(self._with_key, request, refreshed)
             watch = Stopwatch()
             try:
                 response = await self.client.acompletion(**sent)

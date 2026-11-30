@@ -2,8 +2,9 @@
 18; the carry-over list's row "SSE protocol and chat routes").
 
 A form gives ``create_app`` its settings, a function that builds its compiled agent graph on the checkpointer, and its
-model layer; ``serve`` runs the app on localhost. The kit opens the store and the checkpointer on the server's loop
-(``store``), wires the model layer's health to the notifier, and serves:
+model layer; ``serve`` runs the app on localhost. The kit holds the data folder's server lock, opens the store and the
+checkpointer on the server's loop (``store``), opens the model layer's event log in the data folder unless the form
+gave one (``model-calls.jsonl``), wires the model layer's health to the notifier, and serves:
 
 - ``GET /api/status``: the one status (``server.status``);
 - ``GET /api/events``: the session owner's events and everyone's, as server-sent events (``server.notify``);
@@ -22,8 +23,11 @@ the store, never chosen by the client.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+import fcntl
+import os
+import socket
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -40,10 +44,11 @@ from starlette.types import ASGIApp
 from goldilocks_workbench.models.layer import ModelLayer
 from goldilocks_workbench.models.outage import HealthChange
 from goldilocks_workbench.models.settings import Role
+from goldilocks_workbench.models.usage import EventLog
 from goldilocks_workbench.server.conversations import Conversations
 from goldilocks_workbench.server.frames import CardFrame, to_event
 from goldilocks_workbench.server.notify import ClosingEvent, ModelHealthEvent, Notifier
-from goldilocks_workbench.server.pauses import PauseKinds, UntypedPause
+from goldilocks_workbench.server.pauses import FEEDBACK_LENGTH, PauseKinds, UntypedPause
 from goldilocks_workbench.server.security import LocalSecurity, check_bind, write_launch_file
 from goldilocks_workbench.server.status import Status, collect
 from goldilocks_workbench.store.checkpointer import open_checkpointer
@@ -52,8 +57,10 @@ from goldilocks_workbench.store.index import Conversation, Index, NotFound, Proj
 
 GRACEFUL_SHUTDOWN_S = 3
 DB_NAME = "goldilocks.db"
+EVENT_LOG = "model-calls.jsonl"
+LOCK_FILE = "server.lock"
 LAUNCH_FILE = "server.json"
-TEXT_LENGTH = 32_000
+TEXT_LENGTH = FEEDBACK_LENGTH
 
 _BODY = ConfigDict(extra="forbid", frozen=True)
 
@@ -162,31 +169,34 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        async with open_database(database) as db, open_checkpointer(database) as saver:
-            index = Index(db)
-            await index.default_owner()
-            notifier = Notifier()
+        if layer.meter.log is None:
+            layer.meter.log = EventLog(settings.data_dir / EVENT_LOG)
+        with only_server(settings.data_dir):
+            async with open_database(database) as db, open_checkpointer(database) as saver:
+                index = Index(db)
+                await index.default_owner()
+                notifier = Notifier()
 
-            def on_health(change: HealthChange) -> None:
-                notifier.publish(ModelHealthEvent(**change.__dict__))
+                def on_health(change: HealthChange) -> None:
+                    notifier.publish(ModelHealthEvent(**change.__dict__))
 
-            conversations = Conversations(
-                build_graph(saver),
-                kinds=kinds or PauseKinds(),
-                notifier=notifier,
-                health=layer.health,
-                probe=lambda role: layer.probe(Role(role)),
-                reply_nodes=settings.reply_nodes,
-                probe_every=settings.probe_every,
-            )
-            layer.health.subscribe(on_health)
-            app.state.kit = Kit(settings, index, conversations, layer)
-            try:
-                yield
-            finally:
-                layer.health.unsubscribe(on_health)
-                notifier.close()
-                await conversations.close()
+                conversations = Conversations(
+                    build_graph(saver),
+                    kinds=kinds or PauseKinds(),
+                    notifier=notifier,
+                    health=layer.health,
+                    probe=lambda role: layer.probe(Role(role)),
+                    reply_nodes=settings.reply_nodes,
+                    probe_every=settings.probe_every,
+                )
+                layer.health.subscribe(on_health)
+                app.state.kit = Kit(settings, index, conversations, layer)
+                try:
+                    yield
+                finally:
+                    layer.health.unsubscribe(on_health)
+                    notifier.close()
+                    await conversations.close()
 
     app = LocalApp(
         token=settings.token, port=settings.port, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
@@ -290,18 +300,52 @@ def create_app(
 
 
 def serve(app: FastAPI, settings: ServerSettings) -> None:
-    """Run the app on localhost and write the launch file; refuses any other address (D21.6)."""
+    """Run the app on localhost; refuses any other address (D21.6). The launch file is written once the port is bound,
+    so that it never names a port another program holds, and removed when the server stops."""
+    with launched(settings) as listening:
+        config = uvicorn.Config(
+            app,
+            log_level="warning",
+            proxy_headers=False,
+            # An open events stream would otherwise hold the shutdown, and a second signal would skip closing the store.
+            timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S,
+        )
+        uvicorn.Server(config).run(sockets=[listening])
+
+
+@contextmanager
+def launched(settings: ServerSettings) -> Iterator[socket.socket]:
+    """A socket bound to the loopback address and port, and the launch file naming them while it is open."""
     check_bind(settings.host)
-    write_launch_file(settings.data_dir / LAUNCH_FILE, settings.port, settings.token)
-    uvicorn.run(
-        app,
-        host=settings.host,
-        port=settings.port,
-        log_level="warning",
-        proxy_headers=False,
-        # An open events stream would otherwise hold the shutdown, and a second signal would skip closing the store.
-        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S,
-    )
+    family = socket.AF_INET6 if ":" in settings.host.strip("[]") else socket.AF_INET
+    listening = socket.socket(family, socket.SOCK_STREAM)
+    try:
+        listening.bind((settings.host.strip("[]"), settings.port))
+        listening.listen()
+        path = settings.data_dir / LAUNCH_FILE
+        write_launch_file(path, settings.port, settings.token)
+        try:
+            yield listening
+        finally:
+            path.unlink(missing_ok=True)
+    finally:
+        listening.close()
+
+
+@contextmanager
+def only_server(data_dir: Path) -> Iterator[None]:
+    """Hold the data folder's server lock while the server runs: a second server on the same folder would keep thread
+    locks of its own, and two answers for one pause could both pass."""
+    data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    descriptor = os.open(data_dir / LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise RuntimeError(f"another server is using {data_dir}") from error
+        yield
+    finally:
+        os.close(descriptor)
 
 
 def _history(messages: list[Any]) -> list[HistoryEntry]:

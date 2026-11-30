@@ -44,7 +44,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from goldilocks_workbench.server.frames import PauseCard
 
 _STRICT = ConfigDict(extra="forbid", frozen=True, strict=True)
-FEEDBACK_LENGTH: Final = 4000
+FEEDBACK_LENGTH: Final = 32_000
+"""The longest feedback, and the longest text a turn takes (``server.app``), so that typed text is never cut."""
 
 
 @dataclass(frozen=True)
@@ -225,7 +226,10 @@ def rejection(pause_card: PauseCard, feedback: str, kinds: PauseKinds) -> Any:
     kind = kinds.get(pause_card.kind)
     if kind is None or kind.reject is None:
         raise AnswerRefused([f"a {pause_card.kind!r} pause cannot be answered with text"], rejectable=False)
-    answer = kind.reject(feedback[:FEEDBACK_LENGTH])
+    try:
+        answer = kind.reject(feedback)
+    except ValidationError as error:
+        raise AnswerRefused([_problem(item) for item in error.errors(include_url=False)]) from error
     return check_answer(pause_card, answer.model_dump(mode="json"), kinds)
 
 
