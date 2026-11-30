@@ -1019,18 +1019,22 @@ version = "0.0.0"
 source = { editable = "packages/workbench" }
 dependencies = [
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "langchain-core" },
     { name = "langchain-litellm" },
     { name = "langgraph" },
+    { name = "litellm" },
     { name = "pydantic" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = "~=0.165.0" },
+    { name = "httpx", specifier = "~=0.27.2" },
     { name = "langchain-core", specifier = "~=1.8.5" },
     { name = "langchain-litellm", specifier = "~=0.4.0" },
     { name = "langgraph", specifier = "~=1.2.24" },
+    { name = "litellm", specifier = "~=1.83.0" },
     { name = "pydantic", specifier = "~=2.14.4" },
 ]
 

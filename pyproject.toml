@@ -39,8 +39,9 @@ known-first-party = ["goldilocks_ada", "goldilocks_agent", "goldilocks_chat", "g
 [tool.mypy]
 strict = true
 python_version = "3.12"
-# spikes/S1 to spikes/S5 and spikes/S6a-S9 hold scripts that import each other by plain name (s1_common, ...), as they run.
-mypy_path = ["packages/workbench/src", "packages/chat/src", "packages/ada/src", "packages/agent/src", "spikes/S1", "spikes/S2", "spikes/S3", "spikes/S4", "spikes/S5", "spikes/S6a-S9"]
+# spikes/S1 to spikes/S5 and spikes/S6a-S9 hold scripts that import each other by plain name (s1_common, ...), as they run;
+# packages/workbench/tests holds helper modules its tests import by name (model_fakes, ...; its conftest.py).
+mypy_path = ["packages/workbench/src", "packages/workbench/tests", "packages/chat/src", "packages/ada/src", "packages/agent/src", "spikes/S1", "spikes/S2", "spikes/S3", "spikes/S4", "spikes/S5", "spikes/S6a-S9"]
 explicit_package_bases = true
 files = ["packages", "tools/checks", "spikes"]
 
