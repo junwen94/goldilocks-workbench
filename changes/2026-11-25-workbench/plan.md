@@ -35,7 +35,7 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
 3. **goldilocks-Ada is built** after M4 and before M5 (ada D1): chat that reaches SCARF from each user's own Ada VM
    (ada D2, D9). Its order of work, spike, risks and proof are in `changes/2026-11-26-ada/plan.md` (Phase 2b).
 
-**Owner's decisions for this plan** (2026-11-25 to 2026-11-29; quotes translated from Chinese by Claude)
+**Owner's decisions for this plan** (2026-11-25 to 2026-11-30; quotes translated from Chinese by Claude)
 1. Order: goldilocks-agent first, goldilocks-chat after. Overturned in part by ada D1: goldilocks-Ada, with the light
    agent that chat will reuse, comes after M4 and before M5.
 2. D7's private reference data and scoring definition live in the private `ddmms/goldilocks`; evaluation runs build
@@ -590,6 +590,32 @@ junwen94/goldilocks-workbench#2) designs three forms in one repository. This pla
     review, as Claude recommended there. No reason of the owner's recorded. The goldilocks-dft dependencies list
     (below) adds no rows for them, and decision 23's and decision 27's lines on #24 are answered. If 0.1.0 is late,
     the owner's decision on M9's interim route (decision 27) covers these two items too.
+31. macOS CI no longer gates a merge (2026-11-30). The owner: "The macos-latest CI often gets no machine; can this CI
+    be made an optional item that can be skipped?" (Translated from Chinese by Claude.) On 2026-11-30 the macOS job of
+    two of this repository's runs of `check.yml` (the push to `main` at 10:38 UTC and #38's run at 11:00 UTC) was
+    cancelled after 15 minutes without ever getting a runner: "The job was not acquired by Runner of type hosted even
+    after multiple attempts", beside GitHub's notice "Due to capacity constraints, jobs targeting macOS arm64 runners
+    may experience longer queue times". Both times the required `check` failed, although the Linux run had passed.
+    - `check.yml`'s job named `check`, the status the ruleset requires, runs the check on `ubuntu-latest` alone. A
+      second job runs the same check on `macos-latest` for every pull request and every push to `main`; its result
+      shows on the PR and on the commit, and no merge waits for it. The ruleset does not change.
+    - The macOS job still runs on every PR rather than only when asked for. Claude's proposal, to which the owner did
+      not object; Claude's reason: its result is then there whenever a runner is free. No reason of the owner's
+      recorded.
+    - A PR whose proof names macOS (M12's D29 tests and the sandbox row under "Proof", the unsigned app build, the ada
+      plan's A4) shows a passing macOS run of its latest commit, which the owner checks before merging, since the
+      ruleset no longer does. Claude's proposal, to which the owner did not object; Claude's reason: those tests check
+      what only macOS has, the Seatbelt sandbox and the app, so the Linux run cannot stand in for them. No reason of
+      the owner's recorded.
+    - Premises (AGENTS.md):
+      - "Proof" says that CI runs the check on `ubuntu-latest` and `macos-latest`, macOS adding the Seatbelt tests and
+        an unsigned app build. Both still run; the line now says that only the Linux run gates, and gives the rule
+        above.
+      - No accepted decision of the workbench spec or the ada spec rests on CI running on macOS (searched
+        2026-11-30): D20, D21 and D29 decide what ships on macOS and how scripts are sandboxed there, not where the
+        check runs. v4-process D22 is not touched: the check itself does not change.
+      - PR 2's proof ("green on Linux and macOS") and the ada plan's A0 proof ("check: all passed on Linux and macOS")
+        were met before this decision.
 
 **Not in the first version**
 - Adaptive selection and streaming funnels (D8).
@@ -655,8 +681,9 @@ tools/checks/                          import_boundary.py, light_env.py (chat an
                                        english_only.sh (exempts frontend/packages/ui/i18n/*.json), notice.sh,
                                        md_links.sh, test.sh (tests the shell checks),
                                        no_tracing_defaults.py, frontend_types_sync.py, leaks.py
-.github/workflows/                     check.yml (Linux, macOS), review-comment.yml, images.yml, desktop.yml (manual),
-                                       weekly-live.yml (D10 live sweep; never gates), dependabot.yml
+.github/workflows/                     check.yml (Linux; macOS, not gating), review-comment.yml, images.yml,
+                                       desktop.yml (manual), weekly-live.yml (D10 live sweep; never gates),
+                                       dependabot.yml
 packages/workbench/src/goldilocks_workbench/      shared part (D1)
   budgets.toml                         D10 output caps, D11 size budgets; inside the package so every install reads it
   contracts/  registry/  dispatch/  models/  server/  store/  dft_client/
@@ -1189,8 +1216,9 @@ types in sync; prompts and skills name only registered tools; no duplicate IDs; 
 present); `budgets.py`; `english_only.sh` (no CJK outside `frontend/packages/ui/i18n/*.json`), `notice.sh`,
 `md_links.sh`, the records lint and the checks' own tests, `no_tracing_defaults.py`; frontend `npm ci`, eslint, strict `tsc --noEmit`, vitest, both Vite builds, Playwright on
 the recorded-reply model. CI runs it on `ubuntu-latest` and `macos-latest` (macOS adds the Seatbelt tests and an
-unsigned app build). Tests marked `live` (real Ollama, a real cluster, live services) never run in CI; the owner
-runs them and records the results in the PR.
+unsigned app build); only the Linux run gates a merge, and a PR whose proof names macOS shows a passing macOS run of
+its latest commit (owner's decision 31). Tests marked `live` (real Ollama, a real cluster, live services) never run
+in CI; the owner runs them and records the results in the PR.
 
 **The replay tier.** Stand-in executables for pw.x, ph.x, q2r.x and matdyn.x, registered as localhost codes, return
 a recorded output only if the input is byte-identical, and fail loudly otherwise, so any change to the hand-over or

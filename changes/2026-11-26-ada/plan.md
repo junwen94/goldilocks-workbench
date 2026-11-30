@@ -284,7 +284,9 @@ three apps. After A4 it runs `no_shell.py`. Tests marked `live` never run in CI;
 results in the PR.
 
 **The stand-ins.** Fake `sbatch`, `squeue`, `sacct`, `scancel`, `ssh` and the transfer program, put first on `PATH` in
-tests, record their arguments and keep job states in a JSON file, so A4's tests run offline on Linux and macOS.
+tests, record their arguments and keep job states in a JSON file, so A4's tests run offline on Linux and macOS. CI's
+macOS run does not gate a merge, so A4's PR shows a passing macOS run of its latest commit (workbench plan, owner's
+decision 31).
 
 | Test | Decision | A pass | Milestone |
 |---|---|---|---|

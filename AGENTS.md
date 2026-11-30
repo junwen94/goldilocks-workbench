@@ -78,7 +78,8 @@ check: all passed
 ```
 
 It needs uv and Node.js with npm (`README.md`, "Working here"), and network access once, to fetch the pinned tokenizer
-that `tools/checks/budgets.py` keeps in `~/.cache/goldilocks`. CI runs it on Linux and macOS.
+that `tools/checks/budgets.py` keeps in `~/.cache/goldilocks`. CI runs it on Linux and macOS; only the Linux run gates
+a merge (workbench plan, owner's decision 31).
 
 Before you report a task done or open a PR, run it and paste the output. If it fails, fix the cause, never the
 check.
