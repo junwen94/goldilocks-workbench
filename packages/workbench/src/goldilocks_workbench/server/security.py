@@ -17,7 +17,8 @@ them"; plan, M2; risk 6).
   page can load, and model output that slipped into the page as HTML could not run; and ``nosniff``, no referrer, and
   same-origin opener and resource policies. API responses are not cached.
 - **Sanitised output.** The server sends model output as text inside JSON frames (``server.frames``), never as HTML;
-  the page's Markdown renderer (``frontend/packages/ui``, M4) turns it into sanitised HTML.
+  the page's Markdown renderer (``frontend/packages/ui``, M4) turns it into sanitised HTML (plan, owner's decision
+  30).
 
 The checks are a pure ASGI middleware (``LocalSecurity``), so they also hold for streamed responses, and the app puts it
 outermost (``server.app.LocalApp``), so they hold for an unexpected error's 500 too.

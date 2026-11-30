@@ -8,9 +8,8 @@ all at index 0, which keyed by index alone ran together into one call with inval
 (stfc/goldilocks-agent#149). Its fix: a piece with another id starts a new call even at the same index, and a piece
 without an id continues the latest call at its index.
 
-The plan lists the split among "the carried fixes as middleware"; it runs in the model layer instead, since the pieces
-are joined inside the chat model, before any middleware sees the message (the plan's row "Parallel tool-call split in
-the model layer", for the owner to confirm).
+It runs in the model layer, not as middleware, since the pieces are joined inside the chat model, before any
+middleware sees the message (plan, owner's decision 30).
 
 Changes from the predecessor, which folded litellm's raw deltas itself: here the reply comes through ChatLiteLLM as
 LangChain chunks, and the fix gives each call an index of its own before LangChain joins them. langchain-core 1.8.5
