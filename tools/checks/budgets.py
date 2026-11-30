@@ -8,9 +8,10 @@ as the tokenizer of Ollama's qwen3.8:27b, which spike S1b counted with, and give
 
 What it checks:
 - budgets.toml, inside the shared package, loads, and every prompt budget fits in num_ctx less the reply reserve;
-- every text registered in ``BUDGETED`` (a prompt or a skill, by the name of its budget) is within its budget, and a
-  catalogue's lines within theirs ("an over-budget prompt fails", plan, M1); the catalogue and profiles register theirs
-  when they are built;
+- every text that ships is within the budget that holds it, and a catalogue's lines within theirs ("an over-budget
+  prompt fails", plan, M1): each form's catalogue, generated from the registry as its profile builds it, and each
+  tool's step-two interface, which must fit step two's budget even alone (``registered_texts``); prompts and skills
+  join as their milestones write them;
 - the run-time estimate (``goldilocks_workbench.budgets.estimate_tokens``) never counts fewer tokens than the
   tokenizer on the corpus: documents serialised as the dispatch path serialises results and errors, raw text, and
   the predecessor's recorded tool results (``spikes/S1/predecessor/fixtures``);
@@ -30,7 +31,8 @@ import re
 import sys
 import tempfile
 import urllib.request
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -41,10 +43,33 @@ SHA256 = "0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3"
 CORPUS_SEED = 2026
 CORPUS_SIZE = 400
 
-BUDGETED: dict[str, str] = {}
-"""Prompts and skill texts to hold to their budgets, by the name of the budget ("prompts.catalogue", ...)."""
-
 Count = Callable[[str], int]
+
+
+@dataclass(frozen=True)
+class Text:
+    """A text that ships, the budget that holds it ("prompts.catalogue", ...) and what it is, for the report."""
+
+    budget: str
+    label: str
+    text: str
+
+
+def registered_texts() -> list[Text]:
+    """Every form's catalogue, as its profile generates it from the registry, and every offered tool's step-two
+    interface (D27). The forms' packages are importable here: the check runs in the environment of every package."""
+    from goldilocks_ada.modules import profile as ada
+    from goldilocks_agent.modules import profile as agent
+    from goldilocks_chat.modules import profile as chat
+    from goldilocks_workbench.registry import ToolSpec, interfaces_text
+
+    texts: list[Text] = []
+    tools: dict[ToolSpec, None] = {}
+    for profile in (chat(), agent(), ada()):
+        texts.append(Text("prompts.catalogue", f"the {profile.form} catalogue", profile.catalogue))
+        tools |= dict.fromkeys(profile.tools)
+    texts += [Text("prompts.step_two", f"{tool.id}'s interface", interfaces_text([tool])) for tool in tools]
+    return texts
 
 
 def cache_path() -> Path:
@@ -218,38 +243,39 @@ def budget_problems(text: str) -> list[str]:
     ]
 
 
-def text_problems(texts: Mapping[str, str], budgets_text: str, count: Count) -> list[str]:
-    """Each text within the budget it is registered under; a catalogue's lines within theirs."""
+def text_problems(texts: Iterable[Text], budgets_text: str, count: Count) -> list[str]:
+    """Each text within the budget that holds it; a catalogue's lines within theirs."""
     from goldilocks_workbench.budgets import parse_budgets
 
     limits = parse_budgets(budgets_text).model_dump()
     problems = []
-    for key, text in texts.items():
-        table, _, name = key.partition(".")
+    for entry in texts:
+        where = f"{entry.label} ({entry.budget})"
+        table, _, name = entry.budget.partition(".")
         limit = limits.get(table, {}).get(name)
         if not isinstance(limit, int):
-            problems.append(f"{key}: no budget has this name")
+            problems.append(f"{where}: no budget has this name")
             continue
-        tokens = count(text)
+        tokens = count(entry.text)
         if tokens > limit:
-            problems.append(f"{key}: {tokens} tokens, over its budget of {limit}")
-        if key == "prompts.catalogue":
+            problems.append(f"{where}: {tokens} tokens, over its budget of {limit}")
+        if entry.budget == "prompts.catalogue":
             line_limit = limits["prompts"]["catalogue_line"]
             problems += [
-                f"{key}: line {number} has {count(line)} tokens, over its budget of {line_limit}"
-                for number, line in enumerate(text.splitlines(), start=1)
+                f"{where}: line {number} has {count(line)} tokens, over its budget of {line_limit}"
+                for number, line in enumerate(entry.text.split("\n"), start=1)
                 if count(line) > line_limit
             ]
     return problems
 
 
-def check(root: Path, count: Count, estimate: Count, texts: Mapping[str, str] | None = None) -> tuple[list[str], int]:
+def check(root: Path, count: Count, estimate: Count, texts: Iterable[Text] | None = None) -> tuple[list[str], int]:
     budgets_path = root / "packages" / "workbench" / "src" / "goldilocks_workbench" / "budgets.toml"
     budgets_text = budgets_path.read_text(encoding="utf-8")
     documents = corpus(root)
     problems = budget_problems(budgets_text)
     if not problems:
-        problems += text_problems(BUDGETED if texts is None else texts, budgets_text, count)
+        problems += text_problems(registered_texts() if texts is None else texts, budgets_text, count)
     problems += undercounts(documents, count, estimate)
     if not undercounts(documents, count, weakened):
         problems.append("the corpus no longer catches an estimate that counts letters at half the rate")

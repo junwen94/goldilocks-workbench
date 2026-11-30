@@ -1,6 +1,7 @@
 """The tool registry, as data (plan, M1; D6, D10; hook 14)."""
 
-from goldilocks_workbench.registry.registry import PACKAGES, Origin, Registry, ToolModule
+from goldilocks_workbench.registry.catalogue import Recipe, catalogue, catalogue_line, interface, interfaces_text
+from goldilocks_workbench.registry.registry import PACKAGES, Origin, Registry, StandIns, ToolModule
 from goldilocks_workbench.registry.side_effects import (
     POLICIES,
     CatchUp,
@@ -33,14 +34,20 @@ __all__ = [
     "Form",
     "Origin",
     "Policy",
+    "Recipe",
     "Registry",
     "RegistryError",
     "SideEffect",
+    "StandIns",
     "ToolContext",
     "ToolModule",
     "ToolRun",
     "ToolSpec",
     "always_available",
+    "catalogue",
+    "catalogue_line",
+    "interface",
+    "interfaces_text",
     "needs_confirmation",
     "schema_problems",
 ]

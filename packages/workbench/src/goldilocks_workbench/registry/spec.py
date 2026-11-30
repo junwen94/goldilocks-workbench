@@ -27,16 +27,19 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import cached_property
+from types import MappingProxyType
 from typing import Any, Final
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 
 from goldilocks_workbench.budgets import load_budgets
+from goldilocks_workbench.contracts.errors import INVALID_ARGUMENTS
 from goldilocks_workbench.contracts.values import CARRIES_UNIT_KEY, DIMENSIONLESS, OPERATIONAL_KEY, UNIT_KEY
 from goldilocks_workbench.dispatch.arguments import ArgumentsRefused, check_arguments, hint_problems
 from goldilocks_workbench.dispatch.caps import MINIMUM_CAP
@@ -84,20 +87,69 @@ def always_available() -> Availability:
     return AVAILABLE
 
 
+PATH_FAILURES: Final = frozenset(
+    {"tool_error", "invalid_result", "no_result", "result_too_large", "unavailable", "unknown_tool", "error_too_large"}
+)
+"""The error kinds the dispatch path gives when a tool is broken or cannot run; no example may expect them."""
+
+
 class Example(BaseModel):
-    """A call the tool must handle; the check runs every example offline (D10)."""
+    """A call the tool must handle. ``tools/checks/examples_offline.py`` runs every example offline, through the
+    dispatch path in a tool node, with the module's stand-ins and no network (D10)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     args: dict[str, JsonValue]
     shows: str = Field(min_length=1, description="What the example shows.")
+    error: str | None = Field(
+        default=None,
+        pattern=r"^[a-z][a-z0-9_]*$",
+        description="The kind of error envelope the call must end in, such as a form's limit refusing; None: a result.",
+    )
+    answers: tuple[JsonValue, ...] = Field(
+        default=(), description="The user's answers to the tool's pauses (interrupt()), in order."
+    )
+    form: Form | None = Field(default=None, description="The form whose limits the call runs under; None: none.")
+
+    @field_validator("error")
+    @classmethod
+    def _not_a_failure_of_the_path(cls, error: str | None) -> str | None:
+        if error in PATH_FAILURES:
+            raise ValueError(f"{error} means the tool is broken or cannot run; an example shows what it handles")
+        return error
+
+
+def is_json(value: object) -> bool:
+    """Whether the value is plain JSON: text-keyed objects, lists, text, finite numbers, booleans and null."""
+    if value is None or isinstance(value, str | bool | int):
+        return True
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, list | tuple):
+        return all(is_json(item) for item in value)
+    if isinstance(value, Mapping):
+        return all(isinstance(key, str) and is_json(item) for key, item in value.items())
+    return False
+
+
+def frozen_json(value: Any) -> Any:
+    """A JSON value that cannot be changed: objects as read-only mappings, lists as tuples, all the way down."""
+    if isinstance(value, Mapping):
+        return MappingProxyType({key: frozen_json(item) for key, item in value.items()})
+    if isinstance(value, list | tuple):
+        return tuple(frozen_json(item) for item in value)
+    return value
 
 
 @dataclass(frozen=True, slots=True)
 class ToolContext:
-    """What the dispatch path tells a tool about the call."""
+    """What the dispatch path tells a tool about the call: its ID, and the form it runs in with the limits that form
+    sets on the tool's module, such as Structure Builder's size limits in chat (ada D6; ``ToolModule.limits``). A tool
+    holds to its limits itself and refuses with a typed error naming the limit (plan, M3)."""
 
     tool_call_id: str
+    form: Form | None = None
+    limits: Mapping[str, JsonValue] = field(default_factory=lambda: MappingProxyType({}))
 
 
 ToolRun = Callable[[Any, ToolContext], object]
@@ -121,6 +173,9 @@ class ToolSpec:
     """Between ``MINIMUM_CAP`` and the cap in budgets.toml (D10); None takes that cap."""
     tags: tuple[str, ...] = ()
     availability: Callable[[], Availability] = always_available
+    forms: frozenset[Form] | None = None
+    """The forms that offer this tool, when fewer than its module's, such as DFT's bundle download in chat only (plan,
+    module table); None offers it wherever its module is offered."""
 
     def __post_init__(self) -> None:
         problems = _problems(self)
@@ -169,6 +224,7 @@ class ToolSpec:
             "side_effect": self.side_effect.value,
             "output_cap_tokens": self.output_cap_tokens,
             "tags": list(self.tags),
+            "forms": None if self.forms is None else sorted(self.forms),
             "input": self.input_schema,
             "return": self.return_schema,
             "examples": [example.model_dump(mode="json") for example in self.examples],
@@ -267,7 +323,7 @@ def _problems(spec: ToolSpec) -> list[str]:
         problems.append(f"the model name {spec.model_name!r} is longer than {MODEL_NAME_LIMIT} characters")
     if not VERSION.fullmatch(spec.version):
         problems.append(f"the version {spec.version!r} is not MAJOR.MINOR.PATCH")
-    if not spec.summary.strip() or "\n" in spec.summary:
+    if not spec.summary.strip() or spec.summary.splitlines() != [spec.summary]:
         problems.append("the summary is not one non-empty line")
     ceiling = load_budgets().tool_results.output_cap
     if spec.output_cap_tokens is not None and not MINIMUM_CAP <= spec.output_cap_tokens <= ceiling:
@@ -277,6 +333,8 @@ def _problems(spec: ToolSpec) -> list[str]:
     ]
     if len(set(spec.tags)) != len(spec.tags):
         problems.append("a tag is given twice")
+    if spec.forms is not None and not spec.forms:
+        problems.append("it names no form; leave forms out to offer it wherever its module is")
     schemas: dict[str, Mapping[str, Any]] = {}
     for role, model, attribute in (
         ("input", spec.input_model, "input_schema"),
@@ -300,6 +358,8 @@ def _problems(spec: ToolSpec) -> list[str]:
         problems += [f"input field {problem}" for problem in hint_problems(spec.input_model)]
     if not spec.examples:
         problems.append("the tool has no examples")
+    elif all(example.error is not None for example in spec.examples):
+        problems.append("no example ends in a result; at least one must show the tool working")
     if "input" in schemas:
         for number, example in enumerate(spec.examples, start=1):
             problem = _example_problem(spec.input_model, example)
@@ -309,10 +369,11 @@ def _problems(spec: ToolSpec) -> list[str]:
 
 
 def _example_problem(model: type[BaseModel], example: Example) -> str | None:
+    """Arguments that pass the live check, or are refused by it when the example expects that refusal."""
     try:
         check_arguments(model, example.args)
     except ArgumentsRefused as refused:
-        return f"is not valid: {refused}"
+        return None if example.error == INVALID_ARGUMENTS else f"is not valid: {refused}"
     except Exception as error:
         return f"raised {type(error).__name__}: {error}"
-    return None
+    return "is accepted, though it expects its arguments refused" if example.error == INVALID_ARGUMENTS else None

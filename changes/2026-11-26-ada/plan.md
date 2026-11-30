@@ -90,15 +90,19 @@ pyproject.toml  uv.lock                            fourth workspace member; ruff
 packages/ada/                                      goldilocks-ada (depends on goldilocks-workbench only)
   src/goldilocks_ada/
     cli.py  config.py  profile.py  server.py       entry point (serve, doctor, status), settings, Ada's profile
+    modules.py                                     Ada's MODULES list, registry and generated profile (M1)
     slurm/                                         ada D5: site.py, sites/scarf.toml, transport.py (local, SSH),
                                                    args.py (allowed characters), jobs.py (records), submit.py,
-                                                   reconcile.py, poller.py, fetch.py, tools.py (registry module)
+                                                   reconcile.py, poller.py, fetch.py, tools.py (registry module;
+                                                   its offline stand-ins put the fake programs first on PATH and
+                                                   name them, StandIns, M1)
   tests/                                           incl. fake Slurm and SSH stand-ins (tests/standins/)
 packages/workbench/src/goldilocks_workbench/
   light_agent/                                     ada D3: the factory and its middleware wiring
   post_analysis/                                   ada D11: readers/qe.py, scf.py, relax.py, bands.py, dos.py, units.py
-  modules/structure_builder/                       (M3) takes a profile's size and time limits (ada D6)
-packages/chat/src/goldilocks_chat/profile.py       (M18) chat's profile with Structure Builder and its limits
+  modules/structure_builder/                       (M3) takes a form's size and time limits (ada D6), which the
+                                                   module declares per form and each call receives (M1)
+packages/chat/src/goldilocks_chat/profile.py       (M18) chat's profile, generated with Structure Builder's limits
 frontend/apps/ada/                                 ada D7: the Ada app
 frontend/packages/modules/slurm/                   job-list panel; cards: submit (approval), submitted, finished,
                                                    needs check, cancel, cap reached
