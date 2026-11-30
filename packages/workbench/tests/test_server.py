@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
 from model_fakes import connection_error, reply
@@ -175,6 +176,8 @@ def test_a_fake_outage_shows_the_outage_card_and_resumes_when_the_model_is_back(
         assert not reader.is_alive(), received
         types = [event["type"] for event in received]
         assert "model_health" in types
+        states = [event["state"] for event in received if event["type"] == "run_state"]
+        assert states == ["waiting_for_model", "finished"]
         frames_after = [event["frame"] for event in received if event["type"] == "thread_frame"]
         assert [frame["type"] for frame in frames_after][-2:] == ["text", "end"]
         assert frames_after[-1]["status"] == "finished"
@@ -187,7 +190,7 @@ def test_a_fake_outage_shows_the_outage_card_and_resumes_when_the_model_is_back(
 
 
 def read_events(client: TestClient, received: list[dict[str, Any]]) -> None:
-    """Read the events stream until a run-state event says the run finished, failed or paused."""
+    """Read the events stream until a resumed run's frames end."""
     with client.stream("GET", "/api/events") as response:
         buffer = ""
         for chunk in response.iter_text():
@@ -196,7 +199,7 @@ def read_events(client: TestClient, received: list[dict[str, Any]]) -> None:
                 block, buffer = buffer.split("\n\n", 1)
                 for _, data in events(block + "\n\n"):
                     received.append(data)
-                    if data["type"] == "run_state" and data["state"] in ("finished", "failed", "paused"):
+                    if data["type"] == "thread_frame" and data["frame"]["type"] == "end":
                         return
 
 
@@ -238,20 +241,13 @@ def test_threads_and_projects_belong_to_the_session_owner(tmp_path: Path) -> Non
 
 def test_another_owners_thread_is_not_found(tmp_path: Path) -> None:
     """Identity only from the session (hook 17): a session's owner never reaches another owner's thread."""
-    layer = ModelLayer()
     owners = {"a": "visitor-a", "b": "visitor-b"}
 
     async def by_header(request: Request, kit: Kit) -> str:
         owner = owners[request.headers["x-test-visitor"]]
         return await kit.index.ensure_owner(owner)
 
-    app = create_app(
-        ServerSettings(form="test", version="0", data_dir=tmp_path / "data", port=8765, token=TOKEN),
-        lambda saver: None,
-        layer,
-        session=by_header,
-    )
-    with TestClient(app, base_url=ORIGIN, headers=HEADERS) as client:
+    with app_client(tmp_path, session=by_header) as (client, _, _):
         theirs = client.post("/api/threads", json={"title": "a's"}, headers={"x-test-visitor": "a"}).json()["thread_id"]
         for method, path in (
             ("GET", f"/api/threads/{theirs}"),
@@ -264,6 +260,55 @@ def test_another_owners_thread_is_not_found(tmp_path: Path) -> None:
             assert response.status_code == 404, (method, path)
         assert client.get("/api/threads", headers={"x-test-visitor": "b"}).json() == []
         assert len(client.get("/api/threads", headers={"x-test-visitor": "a"}).json()) == 1
+
+
+def test_a_build_graph_that_returns_no_graph_stops_the_start(tmp_path: Path) -> None:
+    app = create_app(
+        ServerSettings(form="test", version="0", data_dir=tmp_path / "data", port=8765, token=TOKEN),
+        lambda saver: None,
+        ModelLayer(),
+    )
+    with pytest.raises(TypeError, match="compiled graph"), TestClient(app, base_url=ORIGIN, headers=HEADERS):
+        pass
+
+
+def test_an_unexpected_error_still_carries_the_security_headers(tmp_path: Path) -> None:
+    with app_client(tmp_path) as (client, _, _):
+
+        async def boom() -> None:
+            raise RuntimeError("boom")
+
+        client.app.add_api_route("/api/boom", boom)  # type: ignore[attr-defined]
+        client.app.middleware_stack = None  # type: ignore[attr-defined]
+        response = TestClient(client.app, base_url=ORIGIN, headers=HEADERS, raise_server_exceptions=False).get(
+            "/api/boom"
+        )
+        assert response.status_code == 500
+        assert "content-security-policy" in response.headers
+        assert "boom" not in response.text
+
+
+def test_a_deleted_thread_no_longer_waits_for_the_model(tmp_path: Path) -> None:
+    script = (connection_error(), connection_error(), connection_error())
+    with app_client(tmp_path, *script) as (client, _, layer):
+        layer.probe = lambda role: False  # type: ignore[method-assign]
+        thread = new_thread(client)
+        post_events(client, f"/api/threads/{thread}/turns", {"text": "hi"})
+        assert client.get("/api/status").json()["waiting_for_model"] == [thread]
+        assert client.delete(f"/api/threads/{thread}").status_code == 200
+        assert client.get("/api/status").json()["waiting_for_model"] == []
+
+
+def test_a_thread_waits_only_for_its_own_roles_model(tmp_path: Path) -> None:
+    script = (connection_error(), connection_error(), connection_error(), reply("Back."))
+    with app_client(tmp_path, *script) as (client, _, layer):
+        layer.probe = lambda role: role == "driver"  # type: ignore[method-assign]
+        layer.health.mark_down("router", "ollama_chat/qwen3.8:27b", "APIConnectionError")
+        thread = new_thread(client)
+        post_events(client, f"/api/threads/{thread}/turns", {"text": "hi"})
+        wait_for(lambda: client.get("/api/status").json()["waiting_for_model"] == [])
+        assert client.get(f"/api/threads/{thread}").json()["messages"][-1]["text"] == "Back."
+        assert client.get("/api/status").json()["models"]["router"]["health"] == "down"
 
 
 def test_the_status_counts_every_call_by_role(tmp_path: Path) -> None:

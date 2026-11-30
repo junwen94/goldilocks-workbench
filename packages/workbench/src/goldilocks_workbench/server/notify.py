@@ -2,10 +2,11 @@
 status: typed events").
 
 Everything that happens outside a request reaches the page through it: a model going down or coming back (D33.4), a
-run's frames when it resumes by itself after an outage, and a run's change of state. The macOS app's system
-notifications (owner's decision 10, M17) and the Dock badge read the same events. An event names a thread by its ID
-and a run's state only, never a task's or a material's name: a notification shows a name only if the user turns on
-the D51 preference that adds the task's name (M12), which the notification's text, not the event, would add.
+run's frames when it resumes by itself after an outage, and a run's change of state. ``RunStateEvent`` and
+``ModelHealthEvent`` name a thread by its ID and a run's state only, never a task's or a material's name, and the macOS
+app's system notifications (owner's decision 10, M17) and the Dock badge are built from them alone: a notification
+shows a name only if the user turns on the D51 preference that adds the task's name (M12). ``ThreadFrameEvent`` carries
+a run's frames, the model's text and cards included, for the page only, never for a notification.
 
 An event is for one owner, or for everyone (a model's health). A listener gets the events for its owner and everyone's.
 ``publish`` may be called from any thread; each listener's queue is fed on its own loop. A listener that falls more
@@ -59,7 +60,14 @@ class RunStateEvent(BaseModel):
     state: Literal["paused", "finished", "failed", "waiting_for_model"]
 
 
-Event = Annotated[ModelHealthEvent | ThreadFrameEvent | RunStateEvent, Field(discriminator="type")]
+class ClosingEvent(BaseModel):
+    """The server is stopping: a listener's stream ends."""
+
+    model_config = _EVENT
+    type: Literal["closing"] = "closing"
+
+
+Event = Annotated[ModelHealthEvent | ThreadFrameEvent | RunStateEvent | ClosingEvent, Field(discriminator="type")]
 
 
 @dataclass
@@ -104,6 +112,10 @@ class Notifier:
             yield listener.queue
         finally:
             self._drop(listener)
+
+    def close(self) -> None:
+        """Tell every listener the server is stopping, so that its stream ends."""
+        self.publish(ClosingEvent())
 
     def listeners(self) -> int:
         with self._lock:

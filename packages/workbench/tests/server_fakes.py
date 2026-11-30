@@ -17,6 +17,7 @@ from model_fakes import FakeLitellm
 from goldilocks_workbench.middleware import RepairOrphanedToolCalls, SingleSystemMessage
 from goldilocks_workbench.models import ModelLayer, RetryPolicy, Role
 from goldilocks_workbench.server import CHOOSE, ServerSettings, create_app
+from goldilocks_workbench.server.app import Session, local_session
 from goldilocks_workbench.server.pauses import ChooseAnswer, ChoosePayload, Option, pause
 
 TOKEN = "test-token-0123456789"
@@ -42,7 +43,9 @@ def choose_structure(formula: str) -> str:
 
 
 @contextmanager
-def app_client(tmp_path: Path, *script: Any, **settings: Any) -> Iterator[tuple[TestClient, FakeLitellm, ModelLayer]]:
+def app_client(
+    tmp_path: Path, *script: Any, session: Session = local_session, **settings: Any
+) -> Iterator[tuple[TestClient, FakeLitellm, ModelLayer]]:
     """A running app whose driver answers from the script, and its test client with the token and host set."""
     layer = ModelLayer(retry=RetryPolicy(waits=(0.0, 0.0)))
     fake = FakeLitellm(*script)
@@ -62,6 +65,7 @@ def app_client(tmp_path: Path, *script: Any, **settings: Any) -> Iterator[tuple[
         ServerSettings(form="test", version="0.0.0", data_dir=tmp_path / "data", port=PORT, token=TOKEN, **options),
         build,
         layer,
+        session=session,
     )
     picked.clear()
     with TestClient(app, base_url=ORIGIN, headers=HEADERS) as client:

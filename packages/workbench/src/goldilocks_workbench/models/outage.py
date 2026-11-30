@@ -134,6 +134,11 @@ class ModelHealth:
         with self._lock:
             self._listeners.append(listener)
 
+    def unsubscribe(self, listener: Callable[[HealthChange], None]) -> None:
+        with self._lock:
+            if listener in self._listeners:
+                self._listeners.remove(listener)
+
     def mark_down(self, role: str, model: str, reason: str) -> None:
         with self._lock:
             if role in self._down:

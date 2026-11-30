@@ -2,32 +2,39 @@
 strict validator; text typed at a pending card counts as a rejection with feedback)"; D3; D31).
 
 - **A pause** is LangGraph's ``interrupt()`` with a typed value: ``pause(kind, payload)`` validates the payload against
-  its kind, interrupts with ``{"kind": ..., "payload": ...}`` and the kind's answer model as ``response_schema``, and
-  returns the answer as that model. Its ID is LangGraph's interrupt ID, which stays the same across restarts (S4).
-- **A card** shows every pending pause of a thread (``cards``): ID, kind, payload and the answer's JSON Schema. A pause
-  whose value is not a typed pause is refused as ``untyped_pause``, never shown as something it is not.
+  its kind, interrupts with ``{"kind": ..., "payload": ...}`` and the answer's JSON Schema, and returns the answer as
+  the kind's answer model, checked again there strictly. Its ID is LangGraph's interrupt ID, which stays the same
+  across restarts (S4).
+- **A pause another library makes**, such as LangChain's ``HumanInTheLoopMiddleware``, whose value is its own, is shown
+  by a kind that recognises the value (``PauseKind.recognise``) and turns the checked answer into the value that
+  library expects (``PauseKind.resume``); the light agent factory adds such a kind for human-in-the-loop (ada plan,
+  A1). A pending pause that no kind recognises is refused as ``untyped_pause``, never shown as something it is not; a
+  thread stuck on one can only be deleted, and the check of the form that makes it (A1's tests) is where it is caught.
+- **A card** shows every pending pause of a thread (``cards``): ID, kind, payload and the answer's JSON Schema.
 - **A strict check of every answer** before anything resumes (``check_answer``): the answer must fit the kind's model in
-  Pydantic's strict mode on its JSON, with no field the model does not name and no conversion ("1" is not 1), and every
-  problem is reported at once. This is the strict path of CatMaster's validator (the plan's code-review candidates,
-  "Cards and approvals"; design only, D23); LangGraph's own check of a ``response_schema`` answer is lax (S4, item 4),
-  so the server's check comes first and the run never sees an answer that failed it.
+  Pydantic's strict mode on its JSON, with no field the model does not name and no conversion ("1" is not 1), and
+  every problem is reported at once; then the kind's own check against the payload (``PauseKind.check``: a choice must
+  be one of the options offered, an edit needs an editable step). This is the strict path of CatMaster's validator
+  (the plan's code-review candidates, "Cards and approvals"; design only, D23). LangGraph would check an answer against
+  a model ``response_schema`` itself, in Python mode, where a JSON array does not fit a tuple, so ``pause`` gives it
+  the JSON Schema only, which LangGraph shows but does not check, and checks the answer as the server did.
 - **A pause ID must be pending** (``server.conversations``): LangGraph does not refuse an answer for a pause that is
   not pending (S4, item 5), so the server checks it under the thread's lock, so that two answers for one pause cannot
   both pass.
 - **Text typed at a pending card is a rejection with feedback** (``rejection``): every pending pause of the thread is
   answered with its kind's rejection carrying the text, and the text becomes no new message, so no tool call is left
-  without an answer (the orphan repair's source, ``middleware.carried``). A kind that cannot be rejected (none yet)
-  would refuse the text.
+  without an answer (the orphan repair's source, ``middleware.carried``). If a pending pause's kind cannot be rejected,
+  the text is refused and nothing runs.
 
-Two kinds come with the kit: ``confirm`` (approve, edit or reject a proposed step; the shape A1's human-in-the-loop
-cards take) and ``choose`` (pick one of the options a tool offers, D3's "Choosing ... the user's choice comes back as
-the tool's result"). Modules add their own kinds to ``PauseKinds``.
+Two kinds come with the kit: ``confirm`` (approve, edit or reject a proposed step) and ``choose`` (pick one of the
+options a tool offers, D3's "Choosing ... the user's choice comes back as the tool's result"). Modules add their own
+kinds to ``PauseKinds``.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal
 
@@ -42,14 +49,19 @@ FEEDBACK_LENGTH: Final = 4000
 
 @dataclass(frozen=True)
 class PauseKind:
-    """A kind of pause: its payload's model, its answer's model and, if it can be rejected, the answer that rejects
-    it with the user's words."""
+    """A kind of pause: its payload's model, its answer's model and what else it knows about its answers."""
 
     name: str
     payload: type[BaseModel]
     answer: type[BaseModel]
-    reject: Any = None
-    """``Callable[[str], BaseModel]``: the answer that rejects this pause with feedback; None if it cannot be."""
+    reject: Callable[[str], BaseModel] | None = None
+    """The answer that rejects this pause with the user's words; None if it cannot be rejected."""
+    check: Callable[[BaseModel, BaseModel], list[str]] | None = None
+    """The problems of an answer, already of the right shape, against the pause's payload."""
+    recognise: Callable[[Any], Mapping[str, Any] | None] | None = None
+    """For a pause another library makes: its payload, from the interrupt's value, or None if not this kind's."""
+    resume: Callable[[BaseModel], Any] | None = None
+    """For such a pause: the value the library expects, from the checked answer; the answer's JSON by default."""
 
 
 # The kit's two kinds.
@@ -97,10 +109,35 @@ class ChooseAnswer(BaseModel):
     feedback: str | None = Field(default=None, max_length=FEEDBACK_LENGTH)
 
 
+def _check_confirm(payload: BaseModel, answer: BaseModel) -> list[str]:
+    assert isinstance(payload, ConfirmPayload) and isinstance(answer, ConfirmAnswer)
+    if answer.decision == "edit" and not payload.editable:
+        return ["decision: this step cannot be edited"]
+    return []
+
+
+def _check_choose(payload: BaseModel, answer: BaseModel) -> list[str]:
+    assert isinstance(payload, ChoosePayload) and isinstance(answer, ChooseAnswer)
+    offered = [option.id for option in payload.options]
+    if answer.choice is not None and answer.choice not in offered:
+        return [f"choice: {answer.choice!r} is not one of the options offered ({', '.join(offered)})"]
+    return []
+
+
 CONFIRM: Final = PauseKind(
-    "confirm", ConfirmPayload, ConfirmAnswer, lambda text: ConfirmAnswer(decision="reject", feedback=text)
+    "confirm",
+    ConfirmPayload,
+    ConfirmAnswer,
+    reject=lambda text: ConfirmAnswer(decision="reject", feedback=text),
+    check=_check_confirm,
 )
-CHOOSE: Final = PauseKind("choose", ChoosePayload, ChooseAnswer, lambda text: ChooseAnswer(choice=None, feedback=text))
+CHOOSE: Final = PauseKind(
+    "choose",
+    ChoosePayload,
+    ChooseAnswer,
+    reject=lambda text: ChooseAnswer(choice=None, feedback=text),
+    check=_check_choose,
+)
 
 
 @dataclass(frozen=True)
@@ -121,39 +158,33 @@ class PauseKinds:
 
 
 class UntypedPause(ValueError):
-    """A pending pause whose value is not ``{"kind": <known kind>, "payload": <its payload>}``."""
+    """A pending pause whose value is neither ``{"kind": <known kind>, "payload": <its payload>}`` nor recognised by a
+    kind."""
 
 
 class AnswerRefused(ValueError):
     """An answer that does not fit its pause, with every problem."""
 
-    def __init__(self, problems: Sequence[str]) -> None:
+    def __init__(self, problems: Sequence[str], *, rejectable: bool = True) -> None:
         super().__init__("; ".join(problems))
         self.problems = tuple(problems)
+        self.rejectable = rejectable
 
 
 def pause(kind: PauseKind, payload: BaseModel) -> Any:
-    """Pause the run at a card of this kind and return the user's answer as the kind's answer model. Called inside a
-    node or a tool; LangGraph runs the node again from its start when the run resumes, so nothing before this call
-    may have an effect that must not repeat (plan, owner's decision 21)."""
+    """Pause the run at a card of this kind and return the user's answer as the kind's answer model, checked strictly.
+    Called inside a node or a tool; LangGraph runs the node again from its start when the run resumes, so nothing
+    before this call may have an effect that must not repeat (plan, owner's decision 21)."""
     if not isinstance(payload, kind.payload):
         raise TypeError(f"a {kind.name!r} pause takes a {kind.payload.__name__}")
     value = {"kind": kind.name, "payload": payload.model_dump(mode="json")}
-    return interrupt(value, response_schema=kind.answer)
+    answer = interrupt(value, response_schema=kind.answer.model_json_schema())
+    return kind.answer.model_validate_json(json.dumps(answer, allow_nan=False), strict=True)
 
 
 def card(pending: Interrupt, kinds: PauseKinds) -> PauseCard:
-    """The card of one pending pause; ``UntypedPause`` if its value is not a typed pause of a known kind."""
-    value = pending.value
-    if not isinstance(value, Mapping) or set(value) != {"kind", "payload"}:
-        raise UntypedPause(f"pause {pending.id} has no typed value")
-    kind = kinds.get(str(value["kind"]))
-    if kind is None:
-        raise UntypedPause(f"pause {pending.id} is of an unknown kind {value['kind']!r}")
-    try:
-        payload = kind.payload.model_validate_json(json.dumps(value["payload"]))
-    except (ValidationError, TypeError, ValueError) as error:
-        raise UntypedPause(f"pause {pending.id}'s payload does not fit {kind.name!r}") from error
+    """The card of one pending pause; ``UntypedPause`` if no kind knows its value."""
+    kind, payload = _kind_and_payload(pending, kinds)
     return PauseCard(
         pause_id=pending.id,
         kind=kind.name,
@@ -166,9 +197,9 @@ def cards(pending: Sequence[Interrupt], kinds: PauseKinds) -> tuple[PauseCard, .
     return tuple(card(item, kinds) for item in pending)
 
 
-def check_answer(pause_card: PauseCard, answer: Any, kinds: PauseKinds) -> dict[str, Any]:
-    """The answer, checked strictly against its pause's kind, as the JSON the run resumes with; ``AnswerRefused``
-    with every problem otherwise."""
+def check_answer(pause_card: PauseCard, answer: Any, kinds: PauseKinds) -> Any:
+    """The value the run resumes with, from an answer checked strictly against its pause's kind and payload;
+    ``AnswerRefused`` with every problem otherwise."""
     kind = kinds.get(pause_card.kind)
     if kind is None:
         raise AnswerRefused([f"the pause's kind {pause_card.kind!r} is not known here"])
@@ -181,17 +212,41 @@ def check_answer(pause_card: PauseCard, answer: Any, kinds: PauseKinds) -> dict[
         checked = kind.answer.model_validate_json(text, strict=True)
     except ValidationError as error:
         raise AnswerRefused([_problem(item) for item in error.errors(include_url=False)]) from error
-    resumed: dict[str, Any] = checked.model_dump(mode="json")
-    return resumed
+    if kind.check is not None:
+        problems = kind.check(kind.payload.model_validate_json(json.dumps(pause_card.payload)), checked)
+        if problems:
+            raise AnswerRefused(problems)
+    return kind.resume(checked) if kind.resume is not None else checked.model_dump(mode="json")
 
 
-def rejection(pause_card: PauseCard, feedback: str, kinds: PauseKinds) -> dict[str, Any]:
-    """The answer that rejects this pause with the user's words; ``AnswerRefused`` if its kind cannot be rejected."""
+def rejection(pause_card: PauseCard, feedback: str, kinds: PauseKinds) -> Any:
+    """The value that rejects this pause with the user's words; ``AnswerRefused`` (not rejectable) if its kind cannot
+    be rejected."""
     kind = kinds.get(pause_card.kind)
     if kind is None or kind.reject is None:
-        raise AnswerRefused([f"a {pause_card.kind!r} pause cannot be answered with text"])
-    answer: BaseModel = kind.reject(feedback[:FEEDBACK_LENGTH])
+        raise AnswerRefused([f"a {pause_card.kind!r} pause cannot be answered with text"], rejectable=False)
+    answer = kind.reject(feedback[:FEEDBACK_LENGTH])
     return check_answer(pause_card, answer.model_dump(mode="json"), kinds)
+
+
+def _kind_and_payload(pending: Interrupt, kinds: PauseKinds) -> tuple[PauseKind, BaseModel]:
+    value = pending.value
+    if isinstance(value, Mapping) and set(value) == {"kind", "payload"}:
+        kind = kinds.get(str(value["kind"]))
+        if kind is None:
+            raise UntypedPause(f"pause {pending.id} is of an unknown kind {value['kind']!r}")
+        raw: Any = value["payload"]
+    else:
+        found = [(kind, kind.recognise(value)) for kind in kinds.kinds.values() if kind.recognise is not None]
+        known = [(kind, payload) for kind, payload in found if payload is not None]
+        if len(known) != 1:
+            raise UntypedPause(f"pause {pending.id} has no typed value that one kind knows")
+        kind, raw = known[0]
+    try:
+        payload = kind.payload.model_validate_json(json.dumps(raw))
+    except (ValidationError, TypeError, ValueError) as error:
+        raise UntypedPause(f"pause {pending.id}'s payload does not fit {kind.name!r}") from error
+    return kind, payload
 
 
 def _problem(item: Mapping[str, Any]) -> str:

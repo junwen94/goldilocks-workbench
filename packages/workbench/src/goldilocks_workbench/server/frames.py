@@ -63,13 +63,13 @@ class CardFrame(BaseModel):
 
 
 class RefusedFrame(BaseModel):
-    """An answer or a turn was refused before anything ran: a pause ID that is not pending, or an answer that does not
-    fit its pause. The pauses stay as they were."""
+    """An answer or a turn was refused before anything ran: a pause ID that is not pending, an answer that does not fit
+    its pause, a pause no kind knows, or text typed at a pause that cannot be rejected. The pauses stay as they were."""
 
     model_config = _FRAME
     type: Literal["refused"] = "refused"
     thread_id: str
-    reason: Literal["not_pending", "invalid_answer", "untyped_pause"]
+    reason: Literal["not_pending", "invalid_answer", "untyped_pause", "cannot_reject"]
     problems: tuple[str, ...] = ()
     pending: tuple[str, ...] = ()
 

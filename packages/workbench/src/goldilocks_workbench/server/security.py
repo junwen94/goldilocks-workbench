@@ -19,7 +19,8 @@ them"; plan, M2; risk 6).
 - **Sanitised output.** The server sends model output as text inside JSON frames (``server.frames``), never as HTML;
   the page's Markdown renderer (``frontend/packages/ui``, M4) turns it into sanitised HTML.
 
-The checks are a pure ASGI middleware (``LocalSecurity``), so they also hold for streamed responses.
+The checks are a pure ASGI middleware (``LocalSecurity``), so they also hold for streamed responses, and the app puts it
+outermost (``server.app.LocalApp``), so they hold for an unexpected error's 500 too.
 """
 
 from __future__ import annotations

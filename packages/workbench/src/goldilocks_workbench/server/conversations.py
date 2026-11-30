@@ -3,16 +3,20 @@
 
 - **A turn** sends the user's text to the thread's run and streams its frames. If the thread has pending pauses, the
   text answers each of them with its kind's rejection carrying the text, and becomes no new message
-  (``server.pauses``).
+  (``server.pauses``); if one of them cannot be rejected, the text is refused and nothing runs.
 - **An answer** names one pending pause. It is refused before anything runs if the pause is not pending, or if the
-  answer does not fit the pause's kind (strictly); otherwise the run resumes with it.
+  answer does not fit the pause's kind and payload (strictly); otherwise the run resumes with it.
 - **One thing at a time per thread**: turns, answers and resumes of one thread hold its lock, so that two answers
   for one pause cannot both pass (S4, "What this means for M2").
 - **The end of a run**: a card frame with every pending pause and ``end`` "paused"; or ``end`` "finished". A model
-  outage (``models.outage.ModelOutage``) gives the outage frame and ``end`` "waiting_for_model": the thread waits, the
-  server asks the model's role whether it answers every ``probe_every`` seconds, and when it does the run resumes from
-  its checkpoint by itself, its frames going to the owner's events (``server.notify``). Any other error gives its
-  kind only, never its message, which may quote the request.
+  outage (``models.outage.ModelOutage``) gives the outage frame and ``end`` "waiting_for_model": the thread waits for
+  that role's model, the server asks each role that is down whether it answers every ``probe_every`` seconds, and when
+  the thread's role answers its run resumes from its checkpoint by itself, its frames going to the owner's events
+  (``server.notify``). Any other error gives its kind only, never its message, which may quote the request.
+- **Bookkeeping before frames**: a run's state is recorded, and its events published, before its last frames are
+  yielded, since a client that goes away closes the stream at a yield and nothing after it would run.
+- **Waiting lives in memory.** After a restart, a thread that waited for a model is found by the start-up catch-up of
+  turns cut off part-way (D33.1, M8), not here.
 
 Text frames come from the model calls of the ``reply_nodes`` only (create_agent's model node is ``model``), so a model
 called inside a tool, such as the router's forced choice, never shows in the chat. Tool status frames name the tool,
@@ -25,6 +29,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncIterator, Callable, Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Final
 
@@ -49,8 +54,14 @@ LOG: Final = logging.getLogger(__name__)
 Frame = TextFrame | ToolStatusFrame | CardFrame | RefusedFrame | OutageFrame | ErrorFrame | EndFrame
 
 
+@dataclass(frozen=True)
+class Waiting:
+    owner: str
+    role: str
+
+
 class Conversations:
-    """Runs a compiled agent graph for the server, one thread at a time per thread."""
+    """Runs a compiled agent graph for the server, one thing at a time per thread."""
 
     def __init__(
         self,
@@ -63,6 +74,9 @@ class Conversations:
         reply_nodes: Iterable[str] = ("model",),
         probe_every: float = 5.0,
     ) -> None:
+        for method in ("astream", "aget_state"):
+            if not callable(getattr(graph, method, None)):
+                raise TypeError(f"the form's graph has no {method}(): build_graph must return a compiled graph")
         self.graph = graph
         self.kinds = kinds
         self.notifier = notifier
@@ -71,12 +85,16 @@ class Conversations:
         self.reply_nodes = frozenset(reply_nodes)
         self.probe_every = probe_every
         self._locks: dict[str, asyncio.Lock] = {}
-        self._waiting: dict[str, str] = {}
-        """Thread ID -> owner, for runs that wait for a model."""
+        self._waiting: dict[str, Waiting] = {}
         self._waiter: asyncio.Task[None] | None = None
 
-    def waiting(self) -> tuple[str, ...]:
-        return tuple(sorted(self._waiting))
+    def waiting(self, owner: str | None = None) -> tuple[str, ...]:
+        """The threads that wait for a model, of one owner or of all."""
+        return tuple(sorted(t for t, w in self._waiting.items() if owner is None or w.owner == owner))
+
+    def forget(self, thread_id: str) -> None:
+        """Stop waiting for a thread, as when it is deleted."""
+        self._waiting.pop(thread_id, None)
 
     def lock(self, thread_id: str) -> asyncio.Lock:
         return self._locks.setdefault(thread_id, asyncio.Lock())
@@ -89,8 +107,13 @@ class Conversations:
                 try:
                     pending = cards(state.interrupts, self.kinds)
                     given = Command(resume={card.pause_id: rejection(card, text, self.kinds) for card in pending})
-                except (UntypedPause, AnswerRefused) as error:
+                except UntypedPause as error:
                     for frame in _refused(thread_id, "untyped_pause", state.interrupts, error):
+                        yield frame
+                    return
+                except AnswerRefused as error:
+                    reason = "invalid_answer" if error.rejectable else "cannot_reject"
+                    for frame in _refused(thread_id, reason, state.interrupts, error):
                         yield frame
                     return
             else:
@@ -138,51 +161,62 @@ class Conversations:
 
     async def _run(self, owner: str, thread_id: str, given: Any) -> AsyncIterator[Frame]:
         config = _config(thread_id)
+        last: list[Frame]
         try:
             async for mode, chunk in self.graph.astream(given, config, stream_mode=["messages", "updates"]):
                 for frame in self._frames(thread_id, mode, chunk):
                     yield frame
+            state = await self.graph.aget_state(config)
         except ModelOutage as outage:
-            self._waiting[thread_id] = owner
+            self._waiting[thread_id] = Waiting(owner, outage.role)
             change = self.health.down().get(outage.role)
-            yield OutageFrame(
-                thread_id=thread_id,
-                role=outage.role,
-                model=outage.model,
-                state="down",
-                since=change.since if change else _now(),
-                reason=outage.reason,
-            )
-            yield EndFrame(thread_id=thread_id, status="waiting_for_model")
             self.notifier.publish(RunStateEvent(thread_id=thread_id, state="waiting_for_model"), owner)
             self._wait_for_models()
-            return
+            last = [
+                OutageFrame(
+                    thread_id=thread_id,
+                    role=outage.role,
+                    model=outage.model,
+                    state="down",
+                    since=change.since if change else datetime.now(UTC),
+                    reason=outage.reason,
+                ),
+                EndFrame(thread_id=thread_id, status="waiting_for_model"),
+            ]
         except Exception as error:
+            self._waiting.pop(thread_id, None)
             if is_invalid_resume(error):
                 state = await self.graph.aget_state(config)
-                for frame in _refused(thread_id, "invalid_answer", state.interrupts, error):
-                    yield frame
-                return
-            LOG.warning("a run of thread %s failed with %s", thread_id, type(error).__name__)
-            yield ErrorFrame(thread_id=thread_id, kind=type(error).__name__)
-            yield EndFrame(thread_id=thread_id, status="failed")
-            self.notifier.publish(RunStateEvent(thread_id=thread_id, state="failed"), owner)
-            return
-        self._waiting.pop(thread_id, None)
-        state = await self.graph.aget_state(config)
-        if state.interrupts:
-            try:
-                pending = cards(state.interrupts, self.kinds)
-            except UntypedPause as error:
-                for frame in _refused(thread_id, "untyped_pause", state.interrupts, error):
-                    yield frame
-                return
-            yield CardFrame(thread_id=thread_id, pauses=pending)
-            yield EndFrame(thread_id=thread_id, status="paused")
-            self.notifier.publish(RunStateEvent(thread_id=thread_id, state="paused"), owner)
+                last = _refused(thread_id, "invalid_answer", state.interrupts, error)
+            else:
+                LOG.warning("a run of thread %s failed with %s", thread_id, type(error).__name__)
+                self.notifier.publish(RunStateEvent(thread_id=thread_id, state="failed"), owner)
+                last = [
+                    ErrorFrame(thread_id=thread_id, kind=type(error).__name__),
+                    EndFrame(thread_id=thread_id, status="failed"),
+                ]
         else:
-            yield EndFrame(thread_id=thread_id, status="finished")
+            self._waiting.pop(thread_id, None)
+            last = self._end(owner, thread_id, state)
+        for frame in last:
+            yield frame
+
+    def _end(self, owner: str, thread_id: str, state: Any) -> list[Frame]:
+        """The frames that end a run that ran, with its state published first."""
+        if not state.interrupts:
             self.notifier.publish(RunStateEvent(thread_id=thread_id, state="finished"), owner)
+            return [EndFrame(thread_id=thread_id, status="finished")]
+        try:
+            pending = cards(state.interrupts, self.kinds)
+        except UntypedPause:
+            LOG.warning("a run of thread %s paused at a pause no kind knows", thread_id)
+            self.notifier.publish(RunStateEvent(thread_id=thread_id, state="failed"), owner)
+            return [
+                ErrorFrame(thread_id=thread_id, kind="UntypedPause"),
+                EndFrame(thread_id=thread_id, status="failed"),
+            ]
+        self.notifier.publish(RunStateEvent(thread_id=thread_id, state="paused"), owner)
+        return [CardFrame(thread_id=thread_id, pauses=pending), EndFrame(thread_id=thread_id, status="paused")]
 
     def _frames(self, thread_id: str, mode: str, chunk: Any) -> Iterable[Frame]:
         if mode == "messages":
@@ -214,25 +248,37 @@ class Conversations:
     def _wait_for_models(self) -> None:
         if self._waiter is None or self._waiter.done():
             self._waiter = asyncio.get_running_loop().create_task(self._resume_when_back())
+            self._waiter.add_done_callback(_log_failure)
 
     async def _resume_when_back(self) -> None:
         while self._waiting:
-            down = self.health.down()
-            for role, change in down.items():
-                if await asyncio.to_thread(self.probe, role):
+            for role, change in self.health.down().items():
+                if await self._answers(role):
                     self.health.mark_up(role, change.model)
-            if self.health.down():
-                await asyncio.sleep(self.probe_every)
-                continue
-            for thread_id, owner in sorted(self._waiting.items()):
-                async with self.lock(thread_id):
-                    if self._waiting.get(thread_id) != owner:
-                        continue
-                    self._waiting.pop(thread_id)
-                    async for frame in self._run(owner, thread_id, None):
-                        self.notifier.publish(ThreadFrameEvent(thread_id=thread_id, frame=frame), owner)
+            down = self.health.down()
+            for thread_id, waiting in sorted(self._waiting.items()):
+                if waiting.role not in down:
+                    await self._resume(thread_id, waiting)
             if self._waiting:
                 await asyncio.sleep(self.probe_every)
+
+    async def _answers(self, role: str) -> bool:
+        try:
+            return bool(await asyncio.to_thread(self.probe, role))
+        except Exception as error:
+            LOG.warning("the probe of the %s model failed with %s", role, type(error).__name__)
+            return False
+
+    async def _resume(self, thread_id: str, waiting: Waiting) -> None:
+        async with self.lock(thread_id):
+            if self._waiting.get(thread_id) != waiting:
+                return  # deleted, or resumed by a turn of its own meanwhile
+            self._waiting.pop(thread_id)
+            try:
+                async for frame in self._run(waiting.owner, thread_id, None):
+                    self.notifier.publish(ThreadFrameEvent(thread_id=thread_id, frame=frame), waiting.owner)
+            except Exception as error:
+                LOG.warning("resuming thread %s failed with %s", thread_id, type(error).__name__)
 
 
 def _config(thread_id: str) -> Any:
@@ -251,5 +297,6 @@ def _refused(thread_id: str, reason: Any, pending: Iterable[Any], error: BaseExc
     ]
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
+def _log_failure(task: asyncio.Task[None]) -> None:
+    if not task.cancelled() and task.exception() is not None:
+        LOG.warning("waiting for the models stopped with %s", type(task.exception()).__name__)

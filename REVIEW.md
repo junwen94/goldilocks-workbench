@@ -61,7 +61,8 @@ Paths that do not exist yet are listed so that the rule holds when they arrive (
    `**/dft_client/pin.json`, `evals/scoring/**`.
 2. **External contracts**: `**/server/**`, `frontend/packages/types/**`, `**/cli.py`, the research-record schema,
    the D31 receipt and answers format, the evaluation task-package format.
-3. **Security and deployment**: `**/server/security.py`, `**/server/pauses.py`,
+3. **Security and deployment**: `**/server/security.py`, `**/server/pauses.py`, `**/server/conversations.py` (the
+   pending-pause check and the thread locks), `**/models/credentials.py`,
    `packages/agent/src/goldilocks_agent/sandbox/**`, `packages/agent/src/goldilocks_agent/executor/caps.py`,
    `packages/agent/src/goldilocks_agent/aiida/profile.py`, `packages/ada/src/goldilocks_ada/slurm/**` (the commands
    Ada runs on SCARF; ada D5), `**/config.py`, `deploy/**`, `desktop/**`,

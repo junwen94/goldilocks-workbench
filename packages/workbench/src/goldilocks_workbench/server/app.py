@@ -35,20 +35,22 @@ from fastapi.staticfiles import StaticFiles
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.types import ASGIApp
 
 from goldilocks_workbench.models.layer import ModelLayer
 from goldilocks_workbench.models.outage import HealthChange
 from goldilocks_workbench.models.settings import Role
 from goldilocks_workbench.server.conversations import Conversations
 from goldilocks_workbench.server.frames import CardFrame, to_event
-from goldilocks_workbench.server.notify import ModelHealthEvent, Notifier
+from goldilocks_workbench.server.notify import ClosingEvent, ModelHealthEvent, Notifier
 from goldilocks_workbench.server.pauses import PauseKinds, UntypedPause
 from goldilocks_workbench.server.security import LocalSecurity, check_bind, write_launch_file
 from goldilocks_workbench.server.status import Status, collect
 from goldilocks_workbench.store.checkpointer import open_checkpointer
-from goldilocks_workbench.store.database import open_database, schema_version
+from goldilocks_workbench.store.database import open_database
 from goldilocks_workbench.store.index import Conversation, Index, NotFound, Project, Refused
 
+GRACEFUL_SHUTDOWN_S = 3
 DB_NAME = "goldilocks.db"
 LAUNCH_FILE = "server.json"
 TEXT_LENGTH = 32_000
@@ -68,6 +70,19 @@ class ServerSettings:
     static_dir: Path | None = None
     reply_nodes: tuple[str, ...] = ("model",)
     probe_every: float = 5.0
+
+
+class LocalApp(FastAPI):
+    """FastAPI with the local security outermost, outside even the handler of unexpected errors, so that every
+    response, a 500 included, passes its checks and carries its headers."""
+
+    def __init__(self, *, token: str, port: int, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._token = token
+        self._port = port
+
+    def build_middleware_stack(self) -> ASGIApp:
+        return LocalSecurity(super().build_middleware_stack(), token=self._token, port=self._port)
 
 
 class Kit:
@@ -155,7 +170,6 @@ def create_app(
             def on_health(change: HealthChange) -> None:
                 notifier.publish(ModelHealthEvent(**change.__dict__))
 
-            layer.health.subscribe(on_health)
             conversations = Conversations(
                 build_graph(saver),
                 kinds=kinds or PauseKinds(),
@@ -165,14 +179,18 @@ def create_app(
                 reply_nodes=settings.reply_nodes,
                 probe_every=settings.probe_every,
             )
+            layer.health.subscribe(on_health)
             app.state.kit = Kit(settings, index, conversations, layer)
             try:
                 yield
             finally:
+                layer.health.unsubscribe(on_health)
+                notifier.close()
                 await conversations.close()
 
-    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-    app.add_middleware(LocalSecurity, token=settings.token, port=settings.port)
+    app = LocalApp(
+        token=settings.token, port=settings.port, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
+    )
 
     def kit_of(request: Request) -> Kit:
         kit: Kit = request.app.state.kit
@@ -189,15 +207,18 @@ def create_app(
             raise HTTPException(404, "no such conversation") from error
 
     @app.get("/api/status")
-    async def status(kit: Kit = Depends(kit_of)) -> Status:
-        version = await schema_version(kit.index.db)
-        return collect(settings.form, settings.version, kit.layer, version, kit.conversations.waiting())
+    async def status(kit: Kit = Depends(kit_of), owner: str = Depends(owner_of)) -> Status:
+        version = await kit.index.schema_version()
+        return collect(settings.form, settings.version, kit.layer, version, kit.conversations.waiting(owner))
 
     @app.get("/api/events", response_class=EventSourceResponse)
     async def events(kit: Kit = Depends(kit_of), owner: str = Depends(owner_of)) -> AsyncIterator[ServerSentEvent]:
         async with kit.notifier.listen(owner) as queue:
             while True:
-                yield to_event(await queue.get())
+                event = await queue.get()
+                if isinstance(event, ClosingEvent):
+                    return
+                yield to_event(event)
 
     @app.get("/api/projects")
     async def projects(kit: Kit = Depends(kit_of), owner: str = Depends(owner_of)) -> list[Project]:
@@ -243,6 +264,7 @@ def create_app(
     @app.delete("/api/threads/{thread_id}")
     async def delete_thread(thread_id: str, kit: Kit = Depends(kit_of), mine: Owned = Depends(owned)) -> dict[str, str]:
         async with kit.conversations.lock(thread_id):
+            kit.conversations.forget(thread_id)
             await kit.conversations.graph.checkpointer.adelete_thread(thread_id)
             await kit.index.delete_conversation(mine.owner, thread_id)
         return {"deleted": thread_id}
@@ -271,7 +293,15 @@ def serve(app: FastAPI, settings: ServerSettings) -> None:
     """Run the app on localhost and write the launch file; refuses any other address (D21.6)."""
     check_bind(settings.host)
     write_launch_file(settings.data_dir / LAUNCH_FILE, settings.port, settings.token)
-    uvicorn.run(app, host=settings.host, port=settings.port, log_level="warning", proxy_headers=False)
+    uvicorn.run(
+        app,
+        host=settings.host,
+        port=settings.port,
+        log_level="warning",
+        proxy_headers=False,
+        # An open events stream would otherwise hold the shutdown, and a second signal would skip closing the store.
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_S,
+    )
 
 
 def _history(messages: list[Any]) -> list[HistoryEntry]:

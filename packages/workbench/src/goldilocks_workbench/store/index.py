@@ -37,6 +37,8 @@ from typing import Any, Final
 import aiosqlite
 from pydantic import BaseModel, ConfigDict
 
+from goldilocks_workbench.store.database import schema_version
+
 LOCAL_OWNER: Final = "local"
 """The default owner: the one user of a local form (the agent's app and container, Ada's VM)."""
 DEFAULT_PROJECT: Final = "default"
@@ -107,6 +109,10 @@ class Index:
         async with self._lock:
             cursor = await self.db.execute(query, values)
             return list(await cursor.fetchall())
+
+    async def schema_version(self) -> int:
+        async with self._lock:
+            return await schema_version(self.db)
 
     # Owners.
 
