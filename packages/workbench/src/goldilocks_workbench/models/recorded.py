@@ -4,11 +4,11 @@ proof's "recorded-reply model tests" and the Playwright smoke of M4 and A2).
 In ``record`` mode every attempt reaches the model, and its reply is written to a JSON Lines file under the digest of
 the request. In ``replay`` mode nothing reaches a model: the reply recorded under the request's digest is returned,
 and a request with no recording fails loudly (``RecordingMissing``), as the replay tier's stand-in codes do, so a
-change to a prompt, a tool or a schema shows offline. The digest covers what the model sees and what shapes its reply
-(the model, the messages, the tools, the response format and the sampling options), not where it is served, the key,
-the timeout or whether the reply is streamed. A reply is kept in one form, its text, tool calls and usage, and given
-back whole or as a stream as the request asks. A recording holds the request too, so that a miss can be compared by
-eye; recordings are made on public cases only, since they are committed as fixtures.
+change to a prompt, a tool or a schema shows offline. The digest covers every field of the request but those that say
+where and how it is sent (``VOLATILE_KEYS``): where it is served, the key, the timeout, whether the reply is streamed.
+A reply is kept in one form, its text, tool calls and usage, and given back whole or as a stream as the request asks.
+A recording holds the request too, so that a miss can be compared by eye; recordings are made on public cases only,
+since they are committed as fixtures.
 """
 
 from __future__ import annotations
@@ -26,22 +26,21 @@ from goldilocks_workbench.models.split import ToolCallSplitter
 
 Mode = Literal["live", "record", "replay"]
 
-DIGEST_KEYS: Final = (
-    "model",
-    "messages",
-    "tools",
-    "tool_choice",
-    "response_format",
-    "format",
-    "temperature",
-    "top_p",
-    "top_k",
-    "num_ctx",
-    "max_tokens",
-    "reasoning_effort",
-    "stop",
+VOLATILE_KEYS: Final = frozenset(
+    {
+        "api_base",
+        "api_key",
+        "timeout",
+        "stream",
+        "stream_options",
+        "extra_headers",
+        "max_retries",
+        "base_model",
+        "metadata",
+    }
 )
-"""The request's fields that the digest covers."""
+"""The request's fields the digest leaves out: where and how it is sent, not what the model sees. Every other field,
+``model_kwargs`` included, is covered."""
 
 
 class RecordingMissing(LookupError):
@@ -81,9 +80,20 @@ class Recording(BaseModel):
 
 def request_view(request: Mapping[str, Any]) -> dict[str, Any]:
     """The part of a litellm request that the digest covers, as plain JSON."""
-    view = {key: request[key] for key in DIGEST_KEYS if request.get(key) is not None}
-    loaded: dict[str, Any] = json.loads(json.dumps(view, sort_keys=True, default=str))
+    view = {key: value for key, value in request.items() if key not in VOLATILE_KEYS and value is not None}
+    loaded: dict[str, Any] = json.loads(json.dumps(view, sort_keys=True, default=_plain))
     return loaded
+
+
+def _plain(value: Any) -> Any:
+    """A JSON form for what ``json`` cannot write: a Pydantic model class as its schema, so that editing the schema
+    changes the digest; anything else as its text."""
+    if isinstance(value, type) and issubclass(value, BaseModel):
+        return value.model_json_schema()
+    dump = getattr(value, "model_dump", None)
+    if callable(dump):
+        return dump(mode="json")
+    return str(value)
 
 
 def digest(request: Mapping[str, Any]) -> str:

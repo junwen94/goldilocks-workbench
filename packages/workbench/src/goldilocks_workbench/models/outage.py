@@ -2,41 +2,86 @@
 Ollama not answering, is a state of its own: a card tells the user, the agent retries by itself, and the run resumes
 from its checkpoint when the model is back").
 
-Which failures are an outage: the server cannot be reached, does not answer in time, or says it is unavailable or
-failed (litellm's connection, timeout, 502, 503 and 500 errors). A refused key, a request the server rejects and a
-context that is too long are not: trying again later would not help, so they reach the caller at once. A request that
-fails as an outage is tried again a few times (``RetryPolicy``); if it still fails, the model layer marks the model
-down here and raises ``ModelOutage``, and the server shows the outage card, waits until ``probe`` succeeds and resumes
-the run from its checkpoint (``server``). The first answer from a model marked down marks it up again.
+Which failures are an outage: the server cannot be reached or does not answer in time, or it answers with a server
+error (500, 502, 503, 504). A refused key, a model the server does not have, a request it rejects and a context that
+is too long are not: trying again later would not help, so they reach the caller at once. litellm's error type alone
+cannot tell them apart for Ollama, the default: its ``ollama_chat`` provider raises ``APIConnectionError`` for every
+HTTP failure, 400, 401 and 404 included, and keeps the real cause, an ``httpx`` error, in the exception's chain
+(litellm 1.83.0, checked against a stand-in Ollama server for this milestone). So the chain is read first: an
+``httpx`` transport error or timeout is an outage; an HTTP status error is one if its status is a server error, and a
+refused key if it is 401 or 403. Only when the chain holds neither does litellm's type decide; its ``Timeout`` is not a
+subclass of its ``APIConnectionError``, so both are named.
+
+A request that fails as an outage is tried again a few times (``RetryPolicy``); if it still fails, the model layer
+marks the model down here and raises ``ModelOutage``, and the server shows the outage card, waits until the model's
+probe succeeds and resumes the run from its checkpoint (``server.conversations``). The first answer from a model
+marked down marks it up again.
 """
 
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Final, Literal
 
+import httpx
 from litellm.exceptions import (
     APIConnectionError,
     AuthenticationError,
     BadGatewayError,
     InternalServerError,
     ServiceUnavailableError,
+    Timeout,
 )
 
 OUTAGE_ERRORS: Final[tuple[type[BaseException], ...]] = (
-    APIConnectionError,  # litellm's Timeout is a subclass
+    APIConnectionError,
+    Timeout,
     ServiceUnavailableError,
     InternalServerError,
     BadGatewayError,
 )
-AUTH_ERRORS: Final[tuple[type[BaseException], ...]] = (AuthenticationError,)
+"""litellm's types that mean an outage when the chain holds no ``httpx`` error to read."""
+SERVER_ERRORS: Final = frozenset({500, 502, 503, 504})
+AUTH_STATUSES: Final = frozenset({401, 403})
+
+
+def _chain(error: BaseException) -> Iterator[BaseException]:
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        yield current
+        current = current.__cause__ or current.__context__
+
+
+def _cause(error: BaseException) -> Literal["transport", "server", "auth", "other"] | None:
+    """What the ``httpx`` error in the chain says, or None if there is none."""
+    for link in _chain(error):
+        if isinstance(link, httpx.TransportError):
+            return "transport"
+        if isinstance(link, httpx.HTTPStatusError):
+            status = link.response.status_code
+            if status in SERVER_ERRORS:
+                return "server"
+            return "auth" if status in AUTH_STATUSES else "other"
+    return None
 
 
 def is_outage(error: BaseException) -> bool:
+    cause = _cause(error)
+    if cause is not None:
+        return cause in ("transport", "server")
     return isinstance(error, OUTAGE_ERRORS)
+
+
+def is_auth_failure(error: BaseException) -> bool:
+    cause = _cause(error)
+    if cause is not None:
+        return cause == "auth"
+    return isinstance(error, AuthenticationError)
 
 
 class ModelOutage(RuntimeError):

@@ -1,6 +1,7 @@
 # Carried from stfc/goldilocks-agent tests/test_graph.py@ea757c7, with changes: re-targeted at the model layer.
-"""The predecessor's tests of the fixes the model layer carries (plan, M2: "carried fix tests pass under middleware";
-the carry-over list's rows "Self-hosted qwen options", "Parallel tool-call split" and "Graph and server tests").
+"""The predecessor's tests of the fixes the model layer carries (plan, M2's proof: "carried fix tests pass under
+middleware", here for the two fixes that run in the model layer; the carry-over list's rows "Self-hosted qwen options",
+"Parallel tool-call split" and "Graph and server tests").
 
 Changes from the predecessor: the qwen options are read from the request ChatLiteLLM sends, not from
 ``resolve_model``'s keyword arguments, and ``top_p`` is in ``model_kwargs`` too (S1a); the split's cases run through
@@ -42,15 +43,44 @@ def test_other_ollama_models_answer_without_thinking_at_their_own_sampling() -> 
     assert "top_p" not in request
 
 
-def test_qwen_on_vllm_keeps_its_sampling_and_leaves_thinking_to_the_server() -> None:
-    """vLLM ignores ``reasoning_effort``; its server turns thinking off for every request."""
+def test_qwen_on_vllm_keeps_its_sampling_and_asks_not_to_think() -> None:
+    """vLLM ignores ``reasoning_effort``; changed from the predecessor, which left thinking to its server's flag, the
+    request asks qwen's chat template not to think."""
     fields, extra = self_hosted_options("hosted_vllm/qwen3.8-27b")
     assert fields == {"temperature": 0.7, "top_p": 0.8}
-    assert extra == {"top_p": 0.8}
+    assert extra == {"top_p": 0.8, "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
+    request = request_for("hosted_vllm/qwen3.8-27b")
+    assert request["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}
+    assert "reasoning_effort" not in request
 
 
 def test_cloud_models_keep_their_own_reasoning_defaults() -> None:
     assert self_hosted_options("anthropic/claude-sonnet-5") == ({}, {})
+
+
+def test_a_repeated_name_and_the_raw_calls_follow_the_split() -> None:
+    """New here: a provider that repeats a call's name in each piece gives one name, not two joined; and the raw calls
+    litellm leaves in ``additional_kwargs`` get the same indexes as the pieces."""
+    from langchain_core.messages import AIMessageChunk
+
+    from goldilocks_workbench.models.split import ToolCallSplitter
+
+    splitter = ToolCallSplitter()
+    first = AIMessageChunk(
+        content="",
+        tool_call_chunks=[{"name": "f", "args": '{"a": ', "id": "x", "index": 0}],
+        additional_kwargs={"tool_calls": [{"index": 0, "id": "x", "function": {"name": "f", "arguments": '{"a": '}}]},
+    )
+    second = AIMessageChunk(content="", tool_call_chunks=[{"name": "f", "args": "1}", "id": None, "index": 0}])
+    third = AIMessageChunk(
+        content="",
+        tool_call_chunks=[{"name": "g", "args": "{}", "id": "y", "index": 0}],
+        additional_kwargs={"tool_calls": [{"index": 0, "id": "y", "function": {"name": "g", "arguments": "{}"}}]},
+    )
+    joined = splitter.split(first) + splitter.split(second) + splitter.split(third)
+    assert isinstance(joined, AIMessageChunk)
+    assert [(c["name"], c["args"]) for c in joined.tool_calls] == [("f", {"a": 1}), ("g", {})]
+    assert [call["index"] for call in joined.additional_kwargs["tool_calls"]] == [0, 1]
 
 
 @pytest.mark.parametrize(

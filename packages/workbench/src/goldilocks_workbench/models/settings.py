@@ -6,9 +6,14 @@ choices of D9.8 and D27, the planner writes plans (D9). Each role has its own se
 can give one role a cloud model (D11), and its own counters (``models.usage``).
 
 The defaults are D11's target, qwen3.8 27B on a local Ollama, with the context and reply sizes of ``budgets.toml``:
-``num_ctx`` is the context Ollama allocates, which S1a found must be sent explicitly, and ``max_tokens`` is the reply
+``num_ctx`` is the context Ollama allocates, sent explicitly as the plan asks (S1a found Ollama's own default held a
+12,339-token prompt on the owner's Mac and called that no reason to leave it out), and ``max_tokens`` is the reply
 reserve (spikes S1a and S1b, ``changes/2026-11-25-workbench/spikes/``). Sampling and thinking-off come from
 ``models.options``, by the model's name.
+
+The driver streams its replies, so that the chat shows text as it comes, as the predecessor's did; the router and the
+planner do not, since their replies are read whole. A streamed reply's tool calls are kept apart by the carried split
+(``models.split``).
 """
 
 from __future__ import annotations
@@ -50,8 +55,11 @@ class ModelSettings(BaseModel):
     num_ctx: PositiveInt = Field(default_factory=lambda: load_budgets().context.num_ctx)
     max_tokens: PositiveInt = Field(default_factory=lambda: load_budgets().context.reply_reserve)
     timeout_s: PositiveFloat = 600.0
-    """How long one attempt may take before it counts as failed. The predecessor's shared VM took up to 64 s a reply
-    with thinking on (stfc/goldilocks-agent#76); ten minutes leaves room for a cold model load on a laptop."""
+    """How long one attempt may take before it counts as failed. The predecessor's shared VM took 64 s for a reply at
+    the 95th percentile with thinking on (stfc/goldilocks-agent#76); ten minutes leaves room for a cold model load on
+    a laptop."""
+    stream: bool = False
+    """Whether the replies are streamed (the driver's are, by default)."""
 
     @model_validator(mode="after")
     def _reply_fits(self) -> Self:
@@ -79,7 +87,7 @@ class LayerSettings(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    driver: ModelSettings = Field(default_factory=lambda: ModelSettings())
+    driver: ModelSettings = Field(default_factory=lambda: ModelSettings(stream=True))
     router: ModelSettings = Field(default_factory=lambda: ModelSettings())
     planner: ModelSettings = Field(default_factory=lambda: ModelSettings())
 

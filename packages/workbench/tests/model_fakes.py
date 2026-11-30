@@ -9,6 +9,7 @@ from typing import Any
 from litellm.exceptions import APIConnectionError, AuthenticationError, BadRequestError
 
 from goldilocks_workbench.models import ModelLayer, Role, RoleChatModel
+from goldilocks_workbench.models.recorded import chunks_from_reply, reply_from_response
 
 
 def reply(
@@ -79,21 +80,23 @@ class FakeLitellm:
         self.requests: list[dict[str, Any]] = []
 
     def completion(self, **request: Any) -> Any:
-        self.requests.append(request)
-        item = self.script.pop(0)
-        if isinstance(item, Exception):
-            raise item
-        if isinstance(item, list):
-            return iter(item)
-        return item
+        item = self._next(request)
+        return iter(item) if isinstance(item, list) else item
 
     async def acompletion(self, **request: Any) -> Any:
+        item = self._next(request)
+        return _aiter(item) if isinstance(item, list) else item
+
+    def _next(self, request: dict[str, Any]) -> Any:
+        """The next item; a whole response asked for as a stream comes as its chunks."""
         self.requests.append(request)
+        if not self.script:
+            raise AssertionError("the model was called more often than the script allows")
         item = self.script.pop(0)
         if isinstance(item, Exception):
             raise item
-        if isinstance(item, list):
-            return _aiter(item)
+        if request.get("stream") and isinstance(item, dict):
+            return list(chunks_from_reply(reply_from_response(item), str(request.get("model", ""))))
         return item
 
 

@@ -2,15 +2,23 @@
 replayed, tools and a response format never sent together, and parallel tool calls kept apart (plan, M2; D11).
 
 ChatLiteLLM sends every request through ``completion_with_retry`` and ``acompletion_with_retry``, whole or streamed,
-so those two are the seam. ChatLiteLLM's own retry is turned off (``max_retries=1`` makes one attempt), and the
-attempts are made here, so that each one is counted (``models.usage``) and an outage is told apart from other errors
+so those two are the seam. ChatLiteLLM's own retry is turned off (``max_retries=1`` makes one attempt), and so are the
+retries litellm's OpenAI client makes by itself (``max_retries=0`` in each request, ``models.layer``); the attempts are
+made here, so that each one is counted (``models.usage``) and an outage is told apart from other errors
 (``models.outage``).
+
+Two things ChatLiteLLM does are undone here. Before every request it writes its address and keys onto the litellm
+module itself (``_client_params``), and litellm prefers that global address over the request's for Ollama, so one
+role's request, with its key, could go to another role's server; here ``_client_params`` writes nothing global, and
+the address and key go in each request. And it fills its provider key fields from the environment, where a ``repr``
+would show them; here they are emptied, since the requests never use them (litellm reads the environment itself).
 
 "Never send tools and ``format`` together" (S1a, answer 4): asked for both, qwen3.8 never called a tool and described
 results it never fetched, in all 54 answers; S1a's advice is that the model layer refuse the combination. A request
-with tools and a response format is refused before it is sent (``ToolsWithFormat``). Forced choices use the response
-format through ``with_structured_output(method="json_schema")``, never ``tool_choice``, which neither client sent to
-Ollama (S1a, answers 2 and 3; the plan's row "D9.8 qwen first").
+with tools and a response format is refused before it is sent (``ToolsWithFormat``). Forced choices are meant to use
+the response format, through ``with_structured_output(method="json_schema")``, since ``tool_choice`` reached Ollama
+from neither client (S1a, answers 2 and 3; the plan's row "D9.8 qwen first"); the layer does not refuse a
+``tool_choice``, which create_agent sends with its own structured output, so a caller must not rely on it with Ollama.
 """
 
 from __future__ import annotations
@@ -24,10 +32,10 @@ from langchain_core.callbacks import AsyncCallbackManagerForLLMRun, CallbackMana
 from langchain_core.messages import BaseMessage
 from langchain_core.outputs import ChatGenerationChunk
 from langchain_litellm import ChatLiteLLM
-from pydantic import ConfigDict, Field, SkipValidation
+from pydantic import ConfigDict, Field, SkipValidation, model_validator
 
 from goldilocks_workbench.models.credentials import CredentialSource
-from goldilocks_workbench.models.outage import AUTH_ERRORS, ModelHealth, ModelOutage, RetryPolicy, is_outage
+from goldilocks_workbench.models.outage import ModelHealth, ModelOutage, RetryPolicy, is_auth_failure, is_outage
 from goldilocks_workbench.models.recorded import (
     Mode,
     Recordings,
@@ -63,9 +71,28 @@ class RoleChatModel(ChatLiteLLM):
     recordings: SkipValidation[Recordings | None] = None
     max_retries: int = 1
 
+    @model_validator(mode="after")
+    def _no_keys_from_the_environment(self) -> RoleChatModel:
+        for name in PROVIDER_KEY_FIELDS:
+            object.__setattr__(self, name, None)
+        return self
+
     @property
     def mode(self) -> Mode:
         return "live" if self.recordings is None else self.recordings.mode
+
+    @property
+    def _client_params(self) -> dict[str, Any]:
+        """ChatLiteLLM's request parameters, without writing anything onto the litellm module."""
+        params: dict[str, Any] = {
+            **self._default_params,
+            "model": self.model_name or self.model,
+            "timeout": self.request_timeout,
+            "api_base": self.api_base,
+        }
+        if self.extra_headers is not None:
+            params["extra_headers"] = self.extra_headers
+        return params
 
     def completion_with_retry(self, run_manager: CallbackManagerForLLMRun | None = None, **request: Any) -> Any:
         _refuse_tools_with_format(request)
@@ -74,17 +101,20 @@ class RoleChatModel(ChatLiteLLM):
         attempt = 1
         refreshed = False
         while True:
+            sent = self._with_key(request, refreshed)
             watch = Stopwatch()
             try:
-                response = self.client.completion(**self._with_key(request, refreshed))
-                if not request.get("stream"):
-                    return self._counted(request, response, attempt, watch)
-                # A stream may fail on its first chunk rather than on the call: that is still this attempt.
-                chunks = iter(response)
-                first = next(chunks, None)
-                return self._counted_stream(request, first, chunks, attempt, watch)
+                response = self.client.completion(**sent)
+                if request.get("stream"):
+                    # A stream may fail on its first chunk rather than on the call: that is still this attempt.
+                    chunks = iter(response)
+                    first = next(chunks, None)
             except Exception as error:
                 attempt, refreshed = self._after_failure(error, attempt, refreshed, watch, wait=time.sleep)
+                continue
+            if request.get("stream"):
+                return self._counted_stream(request, first, chunks, attempt, watch)
+            return self._counted(request, response, attempt, watch)
 
     async def acompletion_with_retry(
         self, run_manager: AsyncCallbackManagerForLLMRun | None = None, **request: Any
@@ -96,19 +126,22 @@ class RoleChatModel(ChatLiteLLM):
         attempt = 1
         refreshed = False
         while True:
+            sent = self._with_key(request, refreshed)
             watch = Stopwatch()
             try:
-                response = await self.client.acompletion(**self._with_key(request, refreshed))
-                if not request.get("stream"):
-                    return self._counted(request, response, attempt, watch)
-                chunks = aiter(response)
-                first = await anext(chunks, None)
-                return self._acounted_stream(request, first, chunks, attempt, watch)
+                response = await self.client.acompletion(**sent)
+                if request.get("stream"):
+                    achunks = aiter(response)
+                    first = await anext(achunks, None)
             except Exception as error:
                 waits: list[float] = []
                 attempt, refreshed = self._after_failure(error, attempt, refreshed, watch, wait=waits.append)
                 for seconds in waits:
                     await asyncio.sleep(seconds)
+                continue
+            if request.get("stream"):
+                return self._acounted_stream(request, first, achunks, attempt, watch)
+            return self._counted(request, response, attempt, watch)
 
     def _stream(
         self,
@@ -146,7 +179,7 @@ class RoleChatModel(ChatLiteLLM):
         """Count the failed attempt; return the next attempt's number and whether to refresh the key, after waiting,
         or raise."""
         self._record(attempt, "error", watch, error=error)
-        if isinstance(error, AUTH_ERRORS) and self.credential is not None and not refreshed:
+        if is_auth_failure(error) and self.credential is not None and not refreshed:
             return attempt + 1, True
         if not is_outage(error):
             raise error
@@ -266,6 +299,17 @@ class RoleChatModel(ChatLiteLLM):
                 mode=self.mode,
             )
         )
+
+
+PROVIDER_KEY_FIELDS = (
+    "openai_api_key",
+    "azure_api_key",
+    "anthropic_api_key",
+    "replicate_api_key",
+    "cohere_api_key",
+    "openrouter_api_key",
+)
+"""ChatLiteLLM's key fields, which it fills from the environment and only its own ``_client_params`` reads."""
 
 
 def _refuse_tools_with_format(request: Mapping[str, Any]) -> None:

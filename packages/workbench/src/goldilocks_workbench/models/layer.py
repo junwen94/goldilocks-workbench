@@ -76,7 +76,11 @@ class ModelLayer:
             "num_ctx": settings.num_ctx if settings.self_hosted else None,
             "max_tokens": settings.max_tokens,
             "request_timeout": settings.timeout_s,
-            "model_kwargs": extra,
+            "streaming": settings.stream,
+            # ChatLiteLLM asks for a streamed reply's usage from OpenAI only; Ollama reports it too when asked.
+            "stream_options": {"include_usage": True},
+            # No retries inside litellm's own clients: every attempt is made, and counted, by the model layer.
+            "model_kwargs": {"max_retries": 0, **extra},
             **fields,
         }
         return RoleChatModel(
