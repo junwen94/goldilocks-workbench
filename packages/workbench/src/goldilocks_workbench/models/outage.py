@@ -8,7 +8,8 @@ is too long are not: trying again later would not help, so they reach the caller
 cannot tell them apart for Ollama, the default: its ``ollama_chat`` provider raises ``APIConnectionError`` for every
 HTTP failure, 400, 401 and 404 included, and keeps the real cause, an ``httpx`` error, in the exception's chain
 (litellm 1.83.0, checked against a stand-in Ollama server for this milestone). So the chain is read first: an
-``httpx`` transport error or timeout is an outage; an HTTP status error is one if its status is a server error, and a
+``httpx`` transport error or timeout is an outage, except an address whose scheme is not ``http`` or ``https``, which
+is a configuration error that waiting would not fix; an HTTP status error is one if its status is a server error, and a
 refused key if it is 401 or 403. Only when the chain holds neither does litellm's type decide; its ``Timeout`` is not a
 subclass of its ``APIConnectionError``, so both are named.
 
@@ -60,6 +61,8 @@ def _chain(error: BaseException) -> Iterator[BaseException]:
 def _cause(error: BaseException) -> Literal["transport", "server", "auth", "other"] | None:
     """What the ``httpx`` error in the chain says, or None if there is none."""
     for link in _chain(error):
+        if isinstance(link, httpx.UnsupportedProtocol):
+            return "other"
         if isinstance(link, httpx.TransportError):
             return "transport"
         if isinstance(link, httpx.HTTPStatusError):

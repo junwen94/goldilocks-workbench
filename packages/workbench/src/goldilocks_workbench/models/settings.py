@@ -49,9 +49,10 @@ class ModelSettings(BaseModel):
     model: str = Field(default=DEFAULT_MODEL, min_length=1)
     """A litellm model name: ``ollama_chat/<tag>`` for Ollama, ``hosted_vllm/<name>`` for a vLLM server, or a cloud
     provider's name such as ``anthropic/<model>``."""
-    api_base: str | None = None
-    """The server's address; ``None`` for Ollama's default address with an Ollama model, and for a cloud provider,
-    whose address litellm knows."""
+    api_base: str | None = Field(default=None, pattern=r"^https?://")
+    """The server's address, ``http://`` or ``https://`` and the rest; ``None`` for Ollama's default address with an
+    Ollama model, and for a cloud provider, whose address litellm knows. An address without its scheme is refused here,
+    since every request to it would fail."""
     num_ctx: PositiveInt = Field(default_factory=lambda: load_budgets().context.num_ctx)
     max_tokens: PositiveInt = Field(default_factory=lambda: load_budgets().context.reply_reserve)
     timeout_s: PositiveFloat = 600.0

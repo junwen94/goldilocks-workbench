@@ -7,7 +7,7 @@
 - **An answer** names one pending pause. It is refused before anything runs if the pause is not pending, or if the
   answer does not fit the pause's kind and payload (strictly); otherwise the run resumes with it.
 - **One thing at a time per thread**: turns, answers and resumes of one thread hold its lock, so that two answers
-  for one pause cannot both pass (S4, "What this means for M2").
+  for one pause cannot both pass (S4, "What this means for M2"). A lock no one holds or waits for is let go.
 - **The end of a run**: a card frame with every pending pause and ``end`` "paused"; or ``end`` "finished". A model
   outage (``models.outage.ModelOutage``) gives the outage frame and ``end`` "waiting_for_model": the thread waits for
   that role's model, the server probes the roles its waiting threads need every ``probe_every`` seconds, at once, and
@@ -30,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import weakref
 from collections.abc import AsyncIterator, Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -94,7 +95,9 @@ class Conversations:
         self.probe = probe
         self.reply_nodes = frozenset(reply_nodes)
         self.probe_every = probe_every
-        self._locks: dict[str, asyncio.Lock] = {}
+        # A thread's lock lives while a turn, an answer, a resume or a delete holds it or waits for it, and goes when
+        # none does, so that the process keeps no lock for every thread it ever touched (chat's anonymous threads, M18).
+        self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
         self._waiting: dict[str, Waiting] = {}
         self._waiter: asyncio.Task[None] | None = None
 
@@ -107,7 +110,10 @@ class Conversations:
         self._waiting.pop(thread_id, None)
 
     def lock(self, thread_id: str) -> asyncio.Lock:
-        return self._locks.setdefault(thread_id, asyncio.Lock())
+        lock = self._locks.get(thread_id)
+        if lock is None:
+            lock = self._locks[thread_id] = asyncio.Lock()
+        return lock
 
     async def turn(self, owner: str, thread_id: str, text: str) -> AsyncIterator[Frame]:
         async with self.lock(thread_id):
@@ -275,7 +281,8 @@ class Conversations:
             roles = sorted({waiting.role for waiting in self._waiting.values()})
             answers = dict(zip(roles, await asyncio.gather(*(self._answers(role) for role in roles)), strict=True))
             for thread_id, waiting in sorted(self._waiting.items()):
-                if answers[waiting.role] and waiting.next_try <= loop.time():
+                # A thread that began waiting for another role while the probes ran is probed at the next round.
+                if answers.get(waiting.role, False) and waiting.next_try <= loop.time():
                     await self._resume(thread_id, waiting)
             if self._waiting:
                 await asyncio.sleep(self.probe_every)

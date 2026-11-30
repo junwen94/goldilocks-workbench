@@ -3,7 +3,10 @@ shows the outage card and resumes"; "counters count retries"; the pause and card
 
 from __future__ import annotations
 
+import asyncio
+import gc
 import json
+import socket
 import threading
 import time
 from pathlib import Path
@@ -381,27 +384,80 @@ def test_a_second_server_on_the_same_data_folder_is_refused(tmp_path: Path) -> N
             pass
 
 
-def test_the_launch_file_names_a_bound_port_and_goes_when_the_server_stops(tmp_path: Path) -> None:
-    import socket
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port: int = probe.getsockname()[1]
+        return port
 
+
+def launch_settings(tmp_path: Path, port: int, token: str = TOKEN) -> ServerSettings:
+    return ServerSettings(form="test", version="0", data_dir=tmp_path / "data", port=port, token=token)
+
+
+def test_the_launch_file_names_a_bound_port_and_goes_when_the_server_stops(tmp_path: Path) -> None:
     from goldilocks_workbench.server.app import launched
 
-    settings = ServerSettings(form="test", version="0", data_dir=tmp_path / "data", port=0, token=TOKEN)
+    port = free_port()
     path = tmp_path / "data" / "server.json"
-    with launched(settings) as listening:
-        assert listening.getsockname()[0] == "127.0.0.1"
+    with launched(launch_settings(tmp_path, port)) as listening:
+        assert listening.getsockname() == ("127.0.0.1", port)
+        assert json.loads(path.read_text())["port"] == port
         assert json.loads(path.read_text())["token"] == TOKEN
     assert not path.exists()
     taken = socket.socket()
     taken.bind(("127.0.0.1", 0))
-    port = taken.getsockname()[1]
     try:
-        busy = ServerSettings(form="test", version="0", data_dir=tmp_path / "data", port=port, token=TOKEN)
-        with pytest.raises(OSError), launched(busy):
+        with pytest.raises(OSError), launched(launch_settings(tmp_path, taken.getsockname()[1])):
             pass
         assert not path.exists()
     finally:
         taken.close()
+
+
+def test_a_second_launch_on_the_same_data_folder_leaves_the_first_ones_launch_file(tmp_path: Path) -> None:
+    """The server lock comes before the launch file: a second server, on another port, is refused before it writes
+    or removes anything, and the first server's shell and status command still find it."""
+    from goldilocks_workbench.server.app import launched, serve
+
+    first = launch_settings(tmp_path, free_port(), "first-token-0123456789")
+    second = launch_settings(tmp_path, free_port(), "second-token-0123456789")
+    path = tmp_path / "data" / "server.json"
+    with launched(first):
+        with pytest.raises(RuntimeError, match="another server"):
+            serve(create_app(second, lambda saver: None, ModelLayer()), second)
+        assert json.loads(path.read_text())["token"] == first.token
+        assert json.loads(path.read_text())["port"] == first.port
+    assert not path.exists()
+
+
+def test_a_launched_app_starts_under_its_launchs_lock_and_another_app_does_not(tmp_path: Path) -> None:
+    from langchain.agents import create_agent
+
+    from goldilocks_workbench.models import Role
+    from goldilocks_workbench.server.app import launched
+
+    port = free_port()
+    settings = launch_settings(tmp_path, port)
+    layer = ModelLayer()
+
+    def build(saver: Any) -> Any:
+        return create_agent(layer.model(Role.DRIVER), [], checkpointer=saver)
+
+    served, other = create_app(settings, build, layer), create_app(settings, build, layer)
+    origin = f"http://127.0.0.1:{port}"
+    headers = {"Authorization": f"Bearer {TOKEN}", "Host": f"127.0.0.1:{port}"}
+    with launched(settings, served):
+        with TestClient(served, base_url=origin, headers=headers) as client:
+            assert client.get("/api/status").status_code == 200
+        with pytest.raises(RuntimeError, match="another server"), TestClient(other, base_url=origin, headers=headers):
+            pass
+
+
+def test_the_server_needs_a_fixed_port(tmp_path: Path) -> None:
+    for port in (0, -1, 65536):
+        with pytest.raises(ValueError, match="fixed port"):
+            launch_settings(tmp_path, port)
 
 
 def test_only_the_reply_nodes_text_reaches_the_chat(tmp_path: Path) -> None:
@@ -428,9 +484,92 @@ def test_only_the_reply_nodes_text_reaches_the_chat(tmp_path: Path) -> None:
     async def go() -> list[str]:
         return [frame.text async for frame in talk.turn("me", "t", "hi") if isinstance(frame, TextFrame)]
 
-    import asyncio
-
     assert asyncio.run(go()) == ["the reply"]
+
+
+class OutageOnce:
+    """A graph whose first run of each thread meets an outage of that thread's role, and whose later runs finish."""
+
+    def __init__(self, roles: dict[str, str]) -> None:
+        self.roles = roles
+        self.runs: list[str] = []
+
+    async def astream(self, given: Any, config: Any, **kwargs: Any) -> Any:
+        from goldilocks_workbench.models import ModelOutage
+
+        thread = config["configurable"]["thread_id"]
+        self.runs.append(thread)
+        if self.runs.count(thread) == 1:
+            raise ModelOutage(self.roles[thread], "ollama_chat/qwen3.8:27b", "APIConnectionError")
+        return
+        yield  # pragma: no cover
+
+    async def aget_state(self, config: Any) -> Any:
+        class State:
+            interrupts: tuple[Any, ...] = ()
+
+        return State()
+
+
+def conversations_on(graph: Any, probe: Any) -> Any:
+    from goldilocks_workbench.models import ModelHealth
+    from goldilocks_workbench.server.conversations import Conversations
+    from goldilocks_workbench.server.notify import Notifier
+    from goldilocks_workbench.server.pauses import PauseKinds
+
+    return Conversations(
+        graph, kinds=PauseKinds(), notifier=Notifier(), health=ModelHealth(), probe=probe, probe_every=0.01
+    )
+
+
+def test_a_thread_that_starts_waiting_while_the_probes_run_is_resumed_too() -> None:
+    """A probe may take seconds, and meanwhile another thread may start waiting for a role the round did not probe:
+    the waiter probes it at its next round, rather than stopping and leaving every waiting thread waiting."""
+    graph = OutageOnce({"first": "driver", "second": "router"})
+    probing, release = threading.Event(), threading.Event()
+
+    def probe(role: str) -> bool:
+        probing.set()
+        release.wait(5)
+        return True
+
+    talk = conversations_on(graph, probe)
+
+    async def go() -> None:
+        _ = [frame async for frame in talk.turn("me", "first", "hi")]
+        while not probing.is_set():
+            await asyncio.sleep(0.01)
+        _ = [frame async for frame in talk.turn("me", "second", "hi")]
+        assert talk.waiting() == ("first", "second")
+        release.set()
+        for _ in range(500):
+            if not talk.waiting():
+                break
+            await asyncio.sleep(0.01)
+        await talk.close()  # raises the waiter's error, if it stopped on one
+
+    asyncio.run(go())
+    assert talk.waiting() == ()
+    assert graph.runs == ["first", "second", "first", "second"]
+
+
+def test_a_threads_lock_is_one_while_in_use_and_goes_when_nothing_holds_it() -> None:
+    talk = conversations_on(OutageOnce({"t": "driver"}), lambda role: False)
+
+    async def go() -> None:
+        lock = talk.lock("t")
+        async with lock:
+            assert talk.lock("t") is lock
+        del lock
+        gc.collect()
+        assert "t" not in talk._locks
+        _ = [frame async for frame in talk.turn("me", "t", "hi")]
+        talk.forget("t")
+        await talk.close()
+
+    asyncio.run(go())
+    gc.collect()
+    assert len(talk._locks) == 0
 
 
 def test_the_status_command_prints_each_role_and_what_waits() -> None:

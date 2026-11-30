@@ -368,3 +368,25 @@ def test_the_probe_of_a_replaying_layer_answers(tmp_path: Path) -> None:
     path = tmp_path / "r.jsonl"
     path.write_text("")
     assert ModelLayer(recordings=Recordings(path, "replay")).probe(Role.DRIVER) is True
+
+
+def test_the_probe_of_a_model_not_on_ollama_marks_nothing_and_keeps_no_recording(tmp_path: Path) -> None:
+    """A one-token call, one attempt with the probe's timeout, counted; it neither marks the model up nor down, so no
+    listener hears of it, and it records nothing: only the resumed run's own call marks the model up."""
+    path = tmp_path / "replies.jsonl"
+    vllm = "hosted_vllm/qwen3.8-27b"
+    settings = LayerSettings(driver=ModelSettings(model=vllm, api_base="http://gpu.example:8000/v1", stream=True))
+    models = layer(settings=settings, recordings=Recordings(path, "record"))
+    changes: list[HealthChange] = []
+    models.health.subscribe(changes.append)
+    models.health.mark_down("driver", vllm, "APIConnectionError")
+    _, fake = scripted(models, Role.DRIVER, reply("pong"), connection_error())
+    assert models.probe(Role.DRIVER) is True
+    assert models.probe(Role.DRIVER) is False
+    assert [change.health for change in changes] == ["down"]
+    assert set(models.health.down()) == {"driver"}
+    assert [(request["max_tokens"], request["timeout"]) for request in fake.requests] == [(1, 5.0), (1, 5.0)]
+    counts = models.meter.snapshot()["driver"]
+    assert (counts.calls, counts.retries, counts.failures) == (2, 0, 1)
+    assert not path.exists()
+    assert models.model(Role.DRIVER).recordings is not None

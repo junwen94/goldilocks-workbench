@@ -83,9 +83,12 @@ def new_token() -> str:
     return secrets.token_urlsafe(32)
 
 
-def launch_url(port: int, token: str) -> str:
-    """The address to open, with the token in the fragment, which browsers never send to the server."""
-    return f"http://127.0.0.1:{port}/#token={token}"
+def launch_url(port: int, token: str, host: str = "127.0.0.1") -> str:
+    """The address to open, on the host the server listens on, with the token in the fragment, which browsers never
+    send to the server."""
+    bare = check_bind(host).strip("[]")
+    name = f"[{bare}]" if ":" in bare else bare
+    return f"http://{name}:{port}/#token={token}"
 
 
 def write_launch_file(path: Path, port: int, token: str) -> None:

@@ -124,6 +124,14 @@ def test_each_launch_has_its_own_token_and_the_url_keeps_it_in_the_fragment() ->
     assert url.split("#", 1)[1] == f"token={token}"
 
 
+def test_the_launch_url_names_the_host_the_server_listens_on() -> None:
+    assert launch_url(8000, "t", "::1") == "http://[::1]:8000/#token=t"
+    assert launch_url(8000, "t", "[::1]") == "http://[::1]:8000/#token=t"
+    assert launch_url(8000, "t", "localhost") == "http://localhost:8000/#token=t"
+    with pytest.raises(NotLoopback):
+        launch_url(8000, "t", "0.0.0.0")
+
+
 def test_the_launch_file_is_readable_only_by_its_owner(tmp_path: Path) -> None:
     path = tmp_path / "data" / "server.json"
     write_launch_file(path, 8000, "secret-token")

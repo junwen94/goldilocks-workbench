@@ -15,7 +15,8 @@ from typing import Any
 import litellm
 import pytest
 from langchain_core.messages import HumanMessage
-from pydantic import SecretStr
+from litellm.exceptions import APIConnectionError
+from pydantic import SecretStr, ValidationError
 
 from goldilocks_workbench.models import (
     Credential,
@@ -171,6 +172,20 @@ def test_a_server_that_cannot_be_reached_is_an_outage() -> None:
     with pytest.raises(ModelOutage):
         models.model(Role.DRIVER).invoke(HI)
     assert models.meter.snapshot()["driver"].calls == 3
+
+
+def test_an_address_without_its_scheme_is_refused_by_the_settings_and_is_never_an_outage() -> None:
+    """A configuration error that waiting would not fix: refused when the settings are read, and raised at once if a
+    model is given such an address all the same (litellm keeps ``httpx.UnsupportedProtocol`` in the chain)."""
+    with pytest.raises(ValidationError, match="api_base"):
+        ModelSettings(api_base="127.0.0.1:11434")
+    models = layer_for("http://127.0.0.1:9")
+    model = models.model(Role.DRIVER)
+    model.api_base = "127.0.0.1:9"
+    with pytest.raises(APIConnectionError):
+        model.invoke(HI)
+    assert models.meter.snapshot()["driver"].calls == 1
+    assert models.health.down() == {}
 
 
 def test_a_refused_key_on_ollama_is_fetched_again_and_sent_once_more() -> None:

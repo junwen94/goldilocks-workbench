@@ -23,6 +23,7 @@ the store, never chosen by the client.
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import os
 import socket
@@ -72,11 +73,17 @@ class ServerSettings:
     data_dir: Path
     """The form's data folder: the store's file and the launch file go here, 0700."""
     port: int
+    """A fixed port, 1 to 65535. 0 is refused: the Host and Origin checks and the launch file need the port before the
+    socket is bound, and with 0 the system would pick another."""
     token: str
     host: str = "127.0.0.1"
     static_dir: Path | None = None
     reply_nodes: tuple[str, ...] = ("model",)
     probe_every: float = 5.0
+
+    def __post_init__(self) -> None:
+        if not 0 < self.port < 65536:
+            raise ValueError(f"the server needs a fixed port from 1 to 65535, not {self.port}")
 
 
 class LocalApp(FastAPI):
@@ -171,7 +178,9 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if layer.meter.log is None:
             layer.meter.log = EventLog(settings.data_dir / EVENT_LOG)
-        with only_server(settings.data_dir):
+        # serve() takes the data folder's lock before it writes the launch file; an app run otherwise takes it here.
+        held = getattr(app.state, "server_lock", None) == settings.data_dir
+        with contextlib.nullcontext() if held else only_server(settings.data_dir):
             async with open_database(database) as db, open_checkpointer(database) as saver:
                 index = Index(db)
                 await index.default_owner()
@@ -300,9 +309,10 @@ def create_app(
 
 
 def serve(app: FastAPI, settings: ServerSettings) -> None:
-    """Run the app on localhost; refuses any other address (D21.6). The launch file is written once the port is bound,
-    so that it never names a port another program holds, and removed when the server stops."""
-    with launched(settings) as listening:
+    """Run the app on localhost; refuses any other address (D21.6). The launch file is written once the data folder's
+    server lock is held and the port is bound, so that it never names a port another program holds and a second server
+    refused on the same folder leaves it alone, and removed when the server stops."""
+    with launched(settings, app) as listening:
         config = uvicorn.Config(
             app,
             log_level="warning",
@@ -314,22 +324,29 @@ def serve(app: FastAPI, settings: ServerSettings) -> None:
 
 
 @contextmanager
-def launched(settings: ServerSettings) -> Iterator[socket.socket]:
-    """A socket bound to the loopback address and port, and the launch file naming them while it is open."""
+def launched(settings: ServerSettings, app: FastAPI | None = None) -> Iterator[socket.socket]:
+    """The data folder's server lock, a socket bound to the loopback address and port, and the launch file naming them,
+    while it is open, in that order: a server refused the lock neither writes nor removes the launch file of the
+    server that holds it. The app given is told that the lock is held, so that its start does not take it again."""
     check_bind(settings.host)
-    family = socket.AF_INET6 if ":" in settings.host.strip("[]") else socket.AF_INET
-    listening = socket.socket(family, socket.SOCK_STREAM)
-    try:
-        listening.bind((settings.host.strip("[]"), settings.port))
-        listening.listen()
-        path = settings.data_dir / LAUNCH_FILE
-        write_launch_file(path, settings.port, settings.token)
+    with only_server(settings.data_dir):
+        family = socket.AF_INET6 if ":" in settings.host.strip("[]") else socket.AF_INET
+        listening = socket.socket(family, socket.SOCK_STREAM)
         try:
-            yield listening
+            listening.bind((settings.host.strip("[]"), settings.port))
+            listening.listen()
+            path = settings.data_dir / LAUNCH_FILE
+            write_launch_file(path, settings.port, settings.token)
+            if app is not None:
+                app.state.server_lock = settings.data_dir
+            try:
+                yield listening
+            finally:
+                if app is not None:
+                    app.state.server_lock = None
+                path.unlink(missing_ok=True)
         finally:
-            path.unlink(missing_ok=True)
-    finally:
-        listening.close()
+            listening.close()
 
 
 @contextmanager
