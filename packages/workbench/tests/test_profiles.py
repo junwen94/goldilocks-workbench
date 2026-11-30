@@ -3,6 +3,7 @@ D27; ada D6)."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from contextlib import nullcontext
 from typing import Annotated, Any
@@ -14,7 +15,7 @@ from pydantic import BaseModel, ConfigDict
 
 from goldilocks_workbench.budgets import load_budgets
 from goldilocks_workbench.contracts import DIMENSIONLESS, Unit
-from goldilocks_workbench.dispatch import MemoryStore
+from goldilocks_workbench.dispatch import Dispatcher, MemoryStore, Outcome
 from goldilocks_workbench.dispatch.langchain import RegistryTool, langchain_tools, tool_node
 from goldilocks_workbench.registry import (
     Availability,
@@ -99,11 +100,15 @@ def test_a_tool_cannot_name_a_form_its_module_does_not_offer_or_no_form() -> Non
         tool("dft:review", forms=frozenset())
 
 
-def test_a_sandbox_tool_never_sits_in_a_module_the_light_forms_offer_whatever_its_own_forms() -> None:
+def test_a_sandbox_tool_never_sits_in_a_package_the_light_forms_import_whatever_its_forms() -> None:
     script = tool("files:script", side_effect=SideEffect.SANDBOX, forms=frozenset({Form.AGENT}))
-    with pytest.raises(RegistryError, match="which ada and chat cannot offer"):
+    with pytest.raises(RegistryError, match="ada and chat import every module of goldilocks-workbench"):
         module("files", tool("files:read"), script)
-    agent_only = module("files", tool("files:read"), script, forms=frozenset({Form.AGENT}))
+    with pytest.raises(RegistryError, match="ada and chat import every module of goldilocks-workbench"):
+        module("files", tool("files:read"), script, forms=frozenset({Form.AGENT}))
+    agent_only = ToolModule(
+        "files", "Files", "goldilocks-agent", frozenset({Form.AGENT}), (tool("files:read"), script), offline=nullcontext
+    )
     assert agent_only.forms_of(script) == {Form.AGENT}
 
 
@@ -165,6 +170,20 @@ def test_a_call_is_told_its_form_and_the_limits_that_form_sets() -> None:
     assert json.loads(agent[0].invoke({"formula": "Si"}))["result"] == {"count": 2, "form": "agent", "max_atoms": -1}
     plain = RegistryTool(builder.tools[0], store)
     assert json.loads(plain.invoke({"formula": "Si"}))["result"]["form"] == "None"
+
+
+def test_the_dispatcher_tells_a_call_the_limits_its_form_sets_whatever_limits_the_caller_gives() -> None:
+    builder = module("builder", tool("builder:supercell"), limits={Form.CHAT: {"max_atoms": 500}})
+    registry = Registry([builder])
+    chat, agent = (Dispatcher(registry.for_form(form), MemoryStore()) for form in (Form.CHAT, Form.AGENT))
+    seen = chat.call("builder_supercell", {"formula": "Si"}, ToolContext("c1", form=Form.CHAT))
+    assert isinstance(seen, Outcome) and seen.result == Seen(count=2, form="chat", max_atoms=500)
+    later = asyncio.run(
+        chat.acall("builder_supercell", {"formula": "Si"}, ToolContext("c2", form=Form.CHAT, limits={"max_atoms": 9}))
+    )
+    assert isinstance(later, Outcome) and later.result == Seen(count=2, form="chat", max_atoms=500)
+    unlimited = agent.call("builder_supercell", {"formula": "Si"}, ToolContext("c3", form=Form.AGENT))
+    assert isinstance(unlimited, Outcome) and unlimited.result == Seen(count=2, form="agent", max_atoms=-1)
 
 
 def test_a_tool_node_for_a_form_runs_only_that_form_s_tools_with_its_limits() -> None:

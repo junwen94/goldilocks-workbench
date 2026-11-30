@@ -41,16 +41,17 @@ The registry refuses an entry that lacks any of these, and lists every problem a
 
 A tool never calls an LLM (D11, AGENTS.md rule 3). `tools/checks/registry_sync.py` fails a tool whose code imports
 the model layer (litellm, LangChain chat models and agent builders, provider clients, `goldilocks_workbench.models`):
-it reads every file in the tool's module folder and follows first-party imports to the end; a third-party package is
-judged by its name only.
+it reads every file in the tool's module folder and follows first-party imports to the end, with the `__init__.py` of
+every package above each, which importing it runs; a third-party package is judged by its name only.
 
 ## Examples, and the offline gate
 
 `tools/checks/examples_offline.py` runs every example the way a model would call the tool, through the dispatch path
 in a LangGraph tool node, on the synchronous and the asynchronous path (D10). Each run has a scratch folder of its own
 as working directory, `HOME`, temporary folder and cache locations, with the module's stand-ins set up inside it; the
-network (loopback included) and starting programs are blocked; a change to the repository's files fails the gate; and
-a failure names what the gate blocked. An example:
+network (loopback included) and starting programs are blocked; a change to the repository's files fails the gate, on
+a tree already changed too (it compares the content of every path `git status` lists); and a failure names what the
+gate blocked. An example:
 
 - ends in a result, unless it names the error kind it expects (`Example(error="over_limit")`), such as a form's limit
   refusing it, or `"invalid_arguments"` for arguments the check must refuse. The dispatch path's own failures
@@ -69,7 +70,9 @@ module with a tool that submits, deletes, runs a script or has no declared class
 ## Forms and limits
 
 A module names the forms that offer it (`forms=`). A tool may be offered by fewer (`ToolSpec(forms=...)`), such as a
-bundle download in chat only. A module offered to chat or Ada holds no sandbox or local-MLIP tool (AGENTS.md rule 4).
+bundle download in chat only. Chat and Ada import every module of goldilocks-workbench and Ada every module of
+goldilocks-ada, so a module there holds no sandbox or local-MLIP tool, whichever forms it names: those go in
+goldilocks-agent (AGENTS.md rule 4).
 A module sets limits for a form (`limits={Form.CHAT: {"max_atoms": 500}}`, JSON values); each call receives its
 form's limits in `ToolContext.limits`, and the tool holds to them itself, refusing with a typed error that names the
 limit (ada D6; plan, M3): it returns an `ErrorEnvelope`, or raises `ToolFailure(envelope)`, whose kind an example can

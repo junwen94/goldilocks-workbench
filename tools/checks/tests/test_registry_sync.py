@@ -217,6 +217,21 @@ def test_the_walk_starts_from_everything_the_run_object_touches(fixture_package:
     assert SYNC.code_modules(shared.Runner(), first) == ("goldilocks_fixture.shared",)
 
 
+def test_the_packages_above_an_imported_module_are_followed_since_importing_it_runs_them(fixture_package: Path) -> None:
+    (fixture_package / "deep" / "inner").mkdir(parents=True)
+    write(fixture_package / "deep", "__init__", "import litellm\n")
+    write(fixture_package / "deep" / "inner", "__init__", "")
+    write(fixture_package / "deep" / "inner", "helper", "def help():\n    return None\n")
+    write(fixture_package, "tools", "from goldilocks_fixture.deep.inner.helper import help\n")
+    first = ("goldilocks_fixture",)
+    chain, _ = SYNC.reaches(["goldilocks_fixture.tools"], first, SYNC.MODEL_LAYER)
+    assert chain == ("goldilocks_fixture.tools", "goldilocks_fixture.deep", "litellm")
+    write(fixture_package / "deep", "__init__", "")
+    write(fixture_package, "__init__", "from langchain_ollama import ChatOllama\n")
+    chain, _ = SYNC.reaches(["goldilocks_fixture.tools"], first, SYNC.MODEL_LAYER)
+    assert chain == ("goldilocks_fixture", "langchain_ollama")
+
+
 def test_a_first_party_name_that_resolves_to_no_file_is_reported(fixture_package: Path) -> None:
     write(fixture_package, "tools", "from goldilocks_fixture.gone import helper\n")
     chain, missing = SYNC.reaches(["goldilocks_fixture.tools"], ("goldilocks_fixture",), SYNC.MODEL_LAYER)

@@ -430,11 +430,21 @@ def test_a_module_s_name_title_forms_and_tools_are_checked(changes: dict[str, An
         ({"package": "goldilocks-ada", "forms": frozenset(Form)}, "agent and chat cannot import goldilocks-ada"),
         (
             {"forms": frozenset({Form.CHAT}), "tools": (make(side_effect=SideEffect.SANDBOX),)},
-            "databases:search is sandbox, which chat cannot offer: the light forms offer no sandbox tool",
+            "databases:search is sandbox, and ada and chat import every module of goldilocks-workbench: the light "
+            "forms offer no sandbox tool",
         ),
         (
             {"tools": (make(side_effect=SideEffect.SUBMITS_LOCAL_MLIP_JOB),)},
-            "databases:search is submits_local_mlip_job, which ada and chat cannot offer: local MLIP jobs",
+            "databases:search is submits_local_mlip_job, and ada and chat import every module of "
+            "goldilocks-workbench: local MLIP jobs",
+        ),
+        (
+            {
+                "package": "goldilocks-ada",
+                "forms": frozenset({Form.ADA}),
+                "tools": (make(side_effect=SideEffect.SANDBOX),),
+            },
+            "databases:search is sandbox, and ada imports every module of goldilocks-ada: the light forms",
         ),
     ],
 )
@@ -443,11 +453,18 @@ def test_a_module_is_offered_only_by_forms_that_can_import_and_run_it(changes: d
         module(**changes)
 
 
-@pytest.mark.parametrize("package", ["goldilocks-workbench", "goldilocks-agent"])
 @pytest.mark.parametrize("side_effect", [SideEffect.SANDBOX, SideEffect.SUBMITS_LOCAL_MLIP_JOB])
-def test_the_agent_may_offer_sandbox_and_local_mlip_tools(package: str, side_effect: SideEffect) -> None:
+def test_a_shared_module_holds_no_sandbox_or_local_mlip_tool_even_if_only_the_agent_offers_it(
+    side_effect: SideEffect,
+) -> None:
+    with pytest.raises(RegistryError, match="ada and chat import every module of goldilocks-workbench"):
+        module(forms=frozenset({Form.AGENT}), tools=(make(side_effect=side_effect),))
+
+
+@pytest.mark.parametrize("side_effect", [SideEffect.SANDBOX, SideEffect.SUBMITS_LOCAL_MLIP_JOB])
+def test_the_agent_s_modules_may_hold_sandbox_and_local_mlip_tools(side_effect: SideEffect) -> None:
     tool = make(side_effect=side_effect)
-    assert module(package=package, forms=frozenset({Form.AGENT}), tools=(tool,)).tools == (tool,)
+    assert module(package="goldilocks-agent", forms=frozenset({Form.AGENT}), tools=(tool,)).tools == (tool,)
 
 
 def test_every_tool_module_is_official() -> None:

@@ -7,11 +7,14 @@ it (D3, D12), so adding a module means adding it and its entry in its package's 
 (D10; plan, M1). Entries are declarations from which the catalogue and profiles are generated (plan, M1), as in
 matsim-agents' capability registry (``src/matsim_agents/execution/capabilities.py:21-80`` @b5f7402, design only).
 
-A module may name only forms that can import its package, and a module offered to chat or Ada holds no tool those
-forms cannot run, so that a catalogue or profile made for a form from a registry of every module lists only what the
-form can offer. A tool may be offered by fewer forms than its module, such as DFT's bundle download in chat only, and
-a module may set limits for a form, such as Structure Builder's size limits in chat (ada D6): both are declared here,
-on the module, so that adding a module changes no form (D6, D10).
+A module may name only forms that can import its package. A module in a package that chat or Ada imports holds no
+tool those forms cannot run, whichever forms it names, since they import every module of that package (their
+``modules.py``): the sandbox and the local MLIP modules live in goldilocks-agent (plan, package boundaries). A catalogue
+or profile made for a form from a registry of every module so lists only what the form can offer.
+
+A tool may be offered by fewer forms than its module, such as DFT's bundle download in chat only, and a module may set
+limits for a form, such as Structure Builder's size limits in chat (ada D6): both are declared here, on the module, so
+that adding a module changes no form (D6, D10).
 
 A module also brings the stand-ins its tools run on offline (``offline``): fakes of its clients in process, recorded
 responses, a fake scheduler's programs. ``tools/checks/examples_offline.py`` runs every example inside them, with the
@@ -56,7 +59,7 @@ NOT_IN_LIGHT_FORMS: Final[Mapping[SideEffect, str]] = MappingProxyType(
         ),
     }
 )
-"""Side-effect classes that a module offered to chat or Ada may not hold, with the reason."""
+"""Side-effect classes that a module in a package chat or Ada imports may not hold, with the reason."""
 MODULE_NAME: Final = re.compile(r"[a-z][a-z0-9_]*")
 LIMIT_NAME: Final = re.compile(r"[a-z][a-z0-9_]*")
 NEED_STAND_INS: Final = frozenset(SideEffect) - {SideEffect.READ_ONLY, SideEffect.WRITES_LOCAL}
@@ -112,14 +115,17 @@ class ToolModule:
             problems.append(f"{outside} cannot import {self.package}, so cannot offer it")
         if not self.forms:
             problems.append("no form offers it")
-        light = " and ".join(sorted(self.forms & LIGHT_FORMS))
+        importers = sorted((self.forms if allowed is None else allowed) & LIGHT_FORMS)
+        light = " and ".join(importers) + (" imports" if len(importers) == 1 else " import")
         for tool in self.tools:
             if tool.forms is not None and not tool.forms <= self.forms:
                 outside = " and ".join(sorted(tool.forms - self.forms))
                 problems.append(f"{tool.id} names {outside}, which does not offer its module")
             reason = NOT_IN_LIGHT_FORMS.get(tool.side_effect)
-            if light and reason:
-                problems.append(f"{tool.id} is {tool.side_effect.value}, which {light} cannot offer: {reason}")
+            if importers and reason:
+                problems.append(
+                    f"{tool.id} is {tool.side_effect.value}, and {light} every module of {self.package}: {reason}"
+                )
         limit_problems = _limit_problems(self.limits, self.forms)
         problems += limit_problems
         if not limit_problems:

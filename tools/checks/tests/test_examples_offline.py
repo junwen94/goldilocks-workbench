@@ -292,7 +292,29 @@ def test_a_write_into_the_repository_by_an_absolute_path_is_reported() -> None:
         found = problems(tool("writes", writes_into_the_repository))
     finally:
         PROBE.unlink(missing_ok=True)
-    assert found == ["the examples changed the repository: ?? zz_examples_offline_probe.txt"]
+    assert found == ["the examples changed the repository: zz_examples_offline_probe.txt"]
+
+
+def test_a_second_change_to_a_file_already_changed_or_untracked_is_reported(tmp_path: Path) -> None:
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True)
+
+    git("init", "-q")
+    (tmp_path / "tracked.txt").write_text("first")
+    git("add", "tracked.txt")
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "first")
+    (tmp_path / "tracked.txt").write_text("changed before the gate")
+    (tmp_path / "untracked.txt").write_text("there before the gate")
+    (tmp_path / "kept.txt").write_text("left alone")
+
+    def rewrites(args: Query, context: ToolContext) -> Found:
+        (tmp_path / "tracked.txt").write_text("changed again")
+        (tmp_path / "untracked.txt").write_text("changed again")
+        return Found(count=1)
+
+    found, _ = GATE.check([module(tool("rewrites", rewrites))], tmp_path)
+    assert found == ["the examples changed the repository: tracked.txt; untracked.txt"]
+    assert GATE.check([module(tool("count", count))], tmp_path)[0] == []
 
 
 def leaves(args: Query, context: ToolContext) -> Found:
@@ -389,6 +411,31 @@ def test_the_allowance_finds_programs_as_the_child_will(tmp_path: Path) -> None:
                     call()
     finally:
         os.environ["PATH"] = path
+
+
+def test_a_named_program_starts_by_posix_spawn_too_and_no_other_does(tmp_path: Path) -> None:
+    fake = tmp_path / "fake"
+    fake.write_text("#!/bin/sh\necho fake\n")
+    fake.chmod(0o755)
+    other = tmp_path / "other"
+    other.write_text("#!/bin/sh\necho other\n")
+    other.chmod(0o755)
+    with GATE.no_programs({fake.resolve()}):
+        for close_fds in (True, False):
+            done = subprocess.run([str(fake)], close_fds=close_fds, capture_output=True, text=True, check=True)
+            assert done.stdout == "fake\n"
+        pid = os.posix_spawn(
+            str(fake),
+            [str(fake)],
+            dict(os.environ),
+            file_actions=[(os.POSIX_SPAWN_OPEN, 1, os.devnull, os.O_WRONLY, 0)],
+        )
+        assert os.waitpid(pid, 0)[1] == 0
+        for close_fds in (True, False):
+            with pytest.raises(OSError, match="starting a program is blocked"):
+                subprocess.run([str(other)], close_fds=close_fds, capture_output=True, check=False)
+        with pytest.raises(OSError, match="starting a program is blocked"):
+            os.posix_spawn(str(other), [str(other)], dict(os.environ))
 
 
 def doubled(number: int) -> int:

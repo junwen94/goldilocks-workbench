@@ -41,12 +41,14 @@ holds for an input model's validator too, which pydantic lets raise anything but
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import difflib
 import inspect
 import json
 import logging
 from collections.abc import Awaitable, Iterable, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
 from langgraph.errors import GraphBubbleUp, is_invalid_resume
@@ -161,8 +163,10 @@ def result_content(data: Any) -> str:
 
 
 class Dispatcher:
-    """The calls one form can make: its registry's tools, by the names the model calls them, and the store that keeps
-    the results their caps cut."""
+    """The calls one form can make: its registry's tools (``Registry.for_form``), by the names the model calls them,
+    and the store that keeps the results their caps cut. A call whose context names a form is told the limits that
+    form sets on the tool's module (``ToolModule.limits``), as ``langchain_tools`` tells its tools: the caller names
+    the form, never the limits."""
 
     def __init__(self, registry: Registry, store: ResultStore) -> None:
         self.registry = registry
@@ -174,11 +178,21 @@ class Dispatcher:
 
     def call(self, model_name: str, arguments: object, context: ToolContext) -> Outcome | ErrorEnvelope:
         tool = self.find(model_name)
-        return tool if isinstance(tool, ErrorEnvelope) else dispatch(tool, arguments, context, store=self.store)
+        if isinstance(tool, ErrorEnvelope):
+            return tool
+        return dispatch(tool, arguments, self._told(tool, context), store=self.store)
 
     async def acall(self, model_name: str, arguments: object, context: ToolContext) -> Outcome | ErrorEnvelope:
         tool = self.find(model_name)
-        return tool if isinstance(tool, ErrorEnvelope) else await adispatch(tool, arguments, context, store=self.store)
+        if isinstance(tool, ErrorEnvelope):
+            return tool
+        return await adispatch(tool, arguments, self._told(tool, context), store=self.store)
+
+    def _told(self, tool: ToolSpec, context: ToolContext) -> ToolContext:
+        if context.form is None:
+            return context
+        limits = self.registry.module_of(tool.id).limits.get(context.form, MappingProxyType({}))
+        return dataclasses.replace(context, limits=limits)
 
 
 def _unavailable(tool: ToolSpec) -> Outcome | None:

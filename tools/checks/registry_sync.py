@@ -8,7 +8,8 @@ What it checks:
 - no tool reaches the model layer (D11: no tool calls an LLM on its own; AGENTS.md, rule 3; plan, M1: "a tool
   importing the model layer fails"): every first-party module the tool's run object touches (through wrappers,
   partials, bound methods and classes), every file in the folder of its module, and every first-party module they
-  import, followed to the end, import nothing in ``MODEL_LAYER``. Imports inside functions count, and so do
+  import, followed to the end with the ``__init__.py`` of every package above each, which importing it runs, import
+  nothing in ``MODEL_LAYER``. Imports inside functions count, and so do
   ``import_module`` and ``__import__`` with a literal name. Files are read, never run: names are resolved to files
   without importing anything, and a first-party name that resolves to no file is reported;
 - the dispatch path names no module (plan, M1: "adding a module changes no dispatcher"): nothing under
@@ -218,10 +219,22 @@ def reaches(
     starts: Sequence[str], first_party: tuple[str, ...], model_layer: tuple[str, ...]
 ) -> tuple[tuple[str, ...], list[str]]:
     """The chain of imports from one of ``starts`` to the model layer, through first-party modules, or (); and the
-    first-party names imported on the way that resolve to no file."""
-    seen = set(starts)
-    queue: list[tuple[str, ...]] = [(start,) for start in starts]
+    first-party names imported on the way that resolve to no file. Importing a module runs the ``__init__.py`` of
+    every package above it, so each of those is followed too, as if the importer had imported it."""
+    seen: set[str] = set()
+    queue: list[tuple[str, ...]] = []
     missing: list[str] = []
+
+    def follow(chain: tuple[str, ...], name: str) -> None:
+        parts = name.split(".")
+        for depth in range(1, len(parts) + 1):
+            held = ".".join(parts[:depth])
+            if held not in seen and locate(held) is not None:
+                seen.add(held)
+                queue.append((*chain, held))
+
+    for start in starts:
+        follow((), start)
     while queue:
         chain = queue.pop(0)
         path = locate(chain[-1])
@@ -232,11 +245,11 @@ def reaches(
                 return (*chain, name), missing
             if name.split(".")[0] not in first_party or name in seen:
                 continue
-            seen.add(name)
             if locate(name) is not None:
-                queue.append((*chain, name))
+                follow(chain, name)
             elif locate(name.rpartition(".")[0]) is None:
                 missing.append(name)
+            seen.add(name)
     return (), missing
 
 

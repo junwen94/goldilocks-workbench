@@ -9,7 +9,8 @@ Use this skill when asked to add a tool, or a group of tools, to goldilocks-work
 `docs/developer/adding-a-tool.md`; read it first.
 
 1. Pick the package: `workbench` if chat or Ada may offer the tool, `agent` if it needs AiiDA, an MLIP or a sandbox,
-   `ada` for Ada's own tools. A sandbox or local-MLIP tool never goes in a module chat or Ada offers.
+   `ada` for Ada's own tools. A sandbox or local-MLIP tool goes only in `agent`: chat and Ada import every module of
+   their packages, whichever forms it names.
 2. Write the module from the template, which also adds it to the package's list and runs its examples:
    `uv run python tools/new_module.py PACKAGE NAME "Title" [--forms ...]`.
 3. Replace the template tool in `tools.py`:
