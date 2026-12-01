@@ -44,6 +44,12 @@ the model layer (litellm, LangChain chat models and agent builders, provider cli
 it reads every file in the tool's module folder and follows first-party imports to the end, with the `__init__.py` of
 every package above each, which importing it runs; a third-party package is judged by its name only.
 
+A tool module in the shared package lives under `modules/`, and of the shared package it may import only `contracts`,
+`registry`, `pauses` (to ask the user at a card: `pause` with `CHOOSE`, or a kind of the module's own), `dft_client`
+and `post_analysis`: the row of `modules` in the table of `tools/checks/import_boundary.py` (AGENTS.md, rule 11). A
+tool module of another package takes only the names in a subpackage's `__all__`, such as
+`from goldilocks_workbench.pauses import pause`. A new need is one more edge in that table, in the same PR.
+
 ## Examples, and the offline gate
 
 `tools/checks/examples_offline.py` runs every example the way a model would call the tool, through the dispatch path

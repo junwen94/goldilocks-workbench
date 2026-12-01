@@ -47,10 +47,10 @@ uv sync --locked --all-packages: ok
 ruff check: ok
 ruff format --check: ok
 mypy (strict): ok
-pytest: ok (1157 passed)
+pytest: ok (1269 passed)
 
 == import boundary (tools/checks/import_boundary.py)
-import-boundary: ok (76 files)
+import-boundary: ok (79 files)
 
 == registry sync (tools/checks/registry_sync.py)
 registry-sync: ok (0 modules, 0 tools; no tool reaches the model layer)
@@ -187,3 +187,7 @@ otherwise. The latest status counts, so a review posted earlier (a reply to a th
 10. **Scoring code is tested offline.** Code that turns model replies into verdicts or into a result's figures
     (judges, scorers, summaries), carried or new, gets offline tests on hand-written replies in the PR that adds or
     changes it: a pass, and each kind of failure it can report.
+11. **Layers in the shared package.** Imports between `goldilocks_workbench`'s subpackages follow the table `LAYERS`
+    in `tools/checks/import_boundary.py` (`changes/2026-11-30-layering/plan.md`). A new subpackage needs a row, and a
+    new import between two subpackages an edge, in the same PR; if the edge would make a cycle, code moves instead.
+    The forms take from a subpackage only the names in its `__all__`, and each name is exported by one subpackage.
