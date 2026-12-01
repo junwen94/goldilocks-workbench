@@ -16,6 +16,7 @@ from typing import Any, Final
 from pydantic import BaseModel, ConfigDict, Field
 
 INVALID_ARGUMENTS: Final = "invalid_arguments"
+GIVE_UP: Final = "Tell the user what happened; do not call this tool again with the same arguments."
 
 
 class Problem(BaseModel):
@@ -52,3 +53,8 @@ class ToolFailure(Exception):
 
     def __reduce__(self) -> tuple[type[ToolFailure], tuple[ErrorEnvelope]]:
         return (type(self), (self.envelope,))
+
+
+def failure(kind: str, message: str) -> ErrorEnvelope:
+    """An envelope for a failure that calling again cannot mend."""
+    return ErrorEnvelope(kind=kind, retriable=False, message=message, next_steps=GIVE_UP)

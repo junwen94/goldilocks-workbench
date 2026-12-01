@@ -18,17 +18,6 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, RootModel
 from goldilocks_workbench.budgets import estimate_tokens, load_budgets
 from goldilocks_workbench.contracts import DIMENSIONLESS, ErrorEnvelope, EvidenceKind, Problem, Unit, Value
 from goldilocks_workbench.dispatch import MemoryStore, adispatch, dispatch
-from goldilocks_workbench.dispatch.call import envelope_content, result_content
-from goldilocks_workbench.dispatch.caps import (
-    DO_NOT_REPEAT,
-    ELLIPSIS,
-    MINIMUM_CAP,
-    RUN_AGAIN,
-    TOO_LARGE,
-    Capped,
-    cap_error,
-    cap_result,
-)
 from goldilocks_workbench.dispatch.langchain import tool_node
 from goldilocks_workbench.dispatch.store import REFERENCE
 from goldilocks_workbench.registry import (
@@ -40,6 +29,18 @@ from goldilocks_workbench.registry import (
     ToolContext,
     ToolModule,
     ToolSpec,
+)
+from goldilocks_workbench.validation.caps import (
+    DO_NOT_REPEAT,
+    ELLIPSIS,
+    MINIMUM_CAP,
+    RUN_AGAIN,
+    TOO_LARGE,
+    Capped,
+    cap_error,
+    cap_result,
+    envelope_content,
+    result_content,
 )
 
 FORBID = ConfigDict(extra="forbid")

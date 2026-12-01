@@ -8,3 +8,5 @@ changes (plan, M1; ``tools/checks/registry_sync.py`` checks the lists).
 from goldilocks_workbench.registry import ToolModule
 
 MODULES: tuple[ToolModule, ...] = ()
+
+__all__ = ["MODULES"]

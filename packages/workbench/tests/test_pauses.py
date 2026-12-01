@@ -11,14 +11,14 @@ import pytest
 from langgraph.types import Interrupt
 from pydantic import BaseModel, ConfigDict
 
-from goldilocks_workbench.server.notify import QUEUE_SIZE, ModelHealthEvent, Notifier, RunStateEvent
-from goldilocks_workbench.server.pauses import (
+from goldilocks_workbench.pauses.protocol import (
     CHOOSE,
     CONFIRM,
     AnswerRefused,
     ChoosePayload,
     ConfirmPayload,
     Option,
+    PauseCard,
     PauseKind,
     PauseKinds,
     UntypedPause,
@@ -27,6 +27,7 @@ from goldilocks_workbench.server.pauses import (
     pause,
     rejection,
 )
+from goldilocks_workbench.server.notify import QUEUE_SIZE, ModelHealthEvent, Notifier, RunStateEvent
 
 KINDS = PauseKinds()
 
@@ -291,3 +292,9 @@ def test_conversations_refuse_text_at_a_card_that_cannot_be_rejected_and_fail_on
         ("end", "failed"),
     ]
     assert stuck[0]["reason"] == "untyped_pause"
+
+
+def test_the_pause_card_kept_the_frames_configuration_when_it_moved() -> None:
+    """PauseCard left server/frames.py for pauses/protocol.py (changes/2026-11-30-layering/plan.md, decision 2) with the
+    frames' configuration, not the protocol's strict one: a card is sent to the page as it was."""
+    assert dict(PauseCard.model_config) == {"extra": "forbid", "frozen": True}

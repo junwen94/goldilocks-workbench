@@ -41,7 +41,8 @@ from enum import Enum, auto
 from itertools import islice
 from typing import Any, Final
 
-from goldilocks_workbench.budgets import estimate_tokens
+from goldilocks_workbench.budgets import estimate_tokens, load_budgets
+from goldilocks_workbench.contracts.errors import ErrorEnvelope
 from goldilocks_workbench.contracts.values import CARRIES_UNIT_KEY
 
 CUT_STRINGS_LONGER_THAN: Final = 200
@@ -133,6 +134,16 @@ def cap_error(message: Mapping[str, Any], cap: int) -> str:
                 return dumps({"error": shortened})
             error = shortened
     return dumps(TOO_LARGE)
+
+
+def envelope_content(envelope: ErrorEnvelope, cap: int | None = None) -> str:
+    """The JSON the model gets for an error, within ``cap`` tokens (default: budgets.toml's output cap)."""
+    return cap_error(envelope.to_message(), load_budgets().tool_results.output_cap if cap is None else cap)
+
+
+def result_content(data: Any) -> str:
+    """The JSON of a whole result: compact, non-ASCII as it is, refusing numbers that are not finite."""
+    return dumps({"result": data})
 
 
 def floor_tokens(reference: str | None, steps: str) -> int:

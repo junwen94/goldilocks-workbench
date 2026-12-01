@@ -3,7 +3,7 @@
 
 - **A turn** sends the user's text to the thread's run and streams its frames. If the thread has pending pauses, the
   text answers each of them with its kind's rejection carrying the text, and becomes no new message
-  (``server.pauses``); if one of them cannot be rejected, the text is refused and nothing runs.
+  (``pauses.protocol``); if one of them cannot be rejected, the text is refused and nothing runs.
 - **An answer** names one pending pause. It is refused before anything runs if the pause is not pending, or if the
   answer does not fit the pause's kind and payload (strictly); otherwise the run resumes with it.
 - **One thing at a time per thread**: turns, answers and resumes of one thread hold its lock, so that two answers
@@ -41,6 +41,7 @@ from langgraph.errors import is_invalid_resume
 from langgraph.types import Command
 
 from goldilocks_workbench.models.outage import ModelHealth, ModelOutage
+from goldilocks_workbench.pauses import AnswerRefused, PauseKinds, UntypedPause, cards, check_answer, rejection
 from goldilocks_workbench.server.frames import (
     CardFrame,
     EndFrame,
@@ -51,7 +52,6 @@ from goldilocks_workbench.server.frames import (
     ToolStatusFrame,
 )
 from goldilocks_workbench.server.notify import Notifier, RunStateEvent, ThreadFrameEvent
-from goldilocks_workbench.server.pauses import AnswerRefused, PauseKinds, UntypedPause, cards, check_answer, rejection
 
 LOG: Final = logging.getLogger(__name__)
 Frame = TextFrame | ToolStatusFrame | CardFrame | RefusedFrame | OutageFrame | ErrorFrame | EndFrame

@@ -14,7 +14,7 @@ model names ``tool_call_id``, ``config``, ``run_manager`` or ``callbacks`` is re
 positional-only, so an argument named ``self`` is refused as unknown too, instead of raising a ``TypeError``. The
 answer is a ToolMessage the dispatch path builds itself, with the call's ID, the tool's name and ``status="error"``
 for every envelope. The answer fits the tool's output cap; a result the cap cut is kept in the store the tools were
-made with (``dispatch.caps``, ``dispatch.store``).
+made with (``validation.caps``, ``dispatch.store``).
 
 The guard (``guard_tool_call``, ``aguard_tool_call``) wraps a tool node's calls: it answers a call to a tool the node
 does not have with the envelope and the closest name, instead of the node's own text, and turns an exception from a
@@ -30,7 +30,7 @@ import logging
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from contextvars import ContextVar
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final
+from typing import Any, Final
 
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import BaseTool
@@ -40,13 +40,12 @@ from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.types import Command
 from pydantic import SkipValidation
 
-from goldilocks_workbench.contracts.errors import ErrorEnvelope
-from goldilocks_workbench.dispatch.call import Outcome, adispatch, dispatch, envelope_content, failure, unknown_tool
+from goldilocks_workbench.contracts.errors import ErrorEnvelope, failure
+from goldilocks_workbench.dispatch.call import Outcome, adispatch, dispatch, unknown_tool
 from goldilocks_workbench.dispatch.store import ResultStore
+from goldilocks_workbench.registry.registry import Registry
 from goldilocks_workbench.registry.spec import Form, ToolContext, ToolSpec, frozen_json
-
-if TYPE_CHECKING:
-    from goldilocks_workbench.registry.registry import Registry
+from goldilocks_workbench.validation import envelope_content
 
 LOG: Final = logging.getLogger(__name__)
 _CALL_ID: Final[ContextVar[str | None]] = ContextVar("goldilocks_tool_call_id", default=None)

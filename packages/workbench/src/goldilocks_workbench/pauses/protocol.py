@@ -29,6 +29,10 @@ strict validator; text typed at a pending card counts as a rejection with feedba
 Two kinds come with the kit: ``confirm`` (approve, edit or reject a proposed step) and ``choose`` (pick one of the
 options a tool offers, D3's "Choosing ... the user's choice comes back as the tool's result"). Modules add their own
 kinds to ``PauseKinds``.
+
+The protocol is a subpackage of its own, below the server and the tool modules, so that a tool or the light agent
+pauses without importing the server, whose package reaches the model layer (``changes/2026-11-30-layering/plan.md``,
+decision 2). The server shows the cards it builds (``server.frames``, ``server.conversations``).
 """
 
 from __future__ import annotations
@@ -41,11 +45,20 @@ from typing import Any, Final, Literal
 from langgraph.types import Interrupt, interrupt
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from goldilocks_workbench.server.frames import PauseCard
-
 _STRICT = ConfigDict(extra="forbid", frozen=True, strict=True)
 FEEDBACK_LENGTH: Final = 32_000
 """The longest feedback, and the longest text a turn takes (``server.app``), so that typed text is never cut."""
+
+
+class PauseCard(BaseModel):
+    """One pending pause: its ID, which is LangGraph's interrupt ID and stays the same across restarts (S4), its kind,
+    its typed payload and the JSON Schema of the answer it takes."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    pause_id: str
+    kind: str
+    payload: dict[str, Any]
+    answer_schema: dict[str, Any]
 
 
 @dataclass(frozen=True)

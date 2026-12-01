@@ -3,8 +3,7 @@ package's, as their modules allow (``ToolModule.forms``, ``ToolSpec.forms``).
 """
 
 from goldilocks_workbench.modules import MODULES as SHARED
-from goldilocks_workbench.registry import Form, Registry
-from goldilocks_workbench.registry.profile import Profile
+from goldilocks_workbench.registry import Form, Profile, Registry
 
 
 def registry() -> Registry:

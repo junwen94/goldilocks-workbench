@@ -125,6 +125,33 @@ def test_a_tool_that_imports_the_model_layer_fails_through_any_chain_of_imports(
     ]
 
 
+def test_a_tool_may_pause_through_the_protocol_without_reaching_the_model_layer(fixture_package: Path) -> None:
+    """The pause protocol is a unit of its own, below the server (changes/2026-11-30-layering/plan.md, decision 2)."""
+    write(
+        fixture_package,
+        "tools",
+        "from goldilocks_workbench.pauses import CHOOSE, pause\n\ndef run(args, context):\n    return None\n",
+    )
+    run = importlib.import_module("goldilocks_fixture.tools").run
+    lists = {"goldilocks_workbench.modules": (module("finder", run=run),)}
+    assert SYNC.model_layer_problems(lists, first_party=("goldilocks_fixture", "goldilocks_workbench")) == []
+
+
+def test_a_tool_that_imports_the_server_kit_reaches_the_model_layer(fixture_package: Path) -> None:
+    """Why the protocol left the server: importing any module of the server runs its __init__.py."""
+    write(
+        fixture_package,
+        "tools",
+        "from goldilocks_workbench.server.frames import CardFrame\n\ndef run(args, context):\n    return None\n",
+    )
+    run = importlib.import_module("goldilocks_fixture.tools").run
+    lists = {"goldilocks_workbench.modules": (module("finder", run=run),)}
+    assert SYNC.model_layer_problems(lists, first_party=("goldilocks_fixture", "goldilocks_workbench")) == [
+        "finder:look reaches the model layer: goldilocks_fixture.tools -> goldilocks_workbench.server -> "
+        "goldilocks_workbench.server.app -> goldilocks_workbench.models.layer"
+    ]
+
+
 @pytest.mark.parametrize(
     "source",
     [

@@ -2,7 +2,7 @@
 
 A tool is Python: a function with a Pydantic input model and a return model (D10). The catalogue shows the model a
 tool's name and summary (D27, step 1), and a chosen tool's interface shows its input and return schemas (D27, step
-2). The version, side-effect class, output cap (``dispatch.caps``), tags, availability and examples stay with the
+2). The version, side-effect class, output cap (``validation.caps``), tags, availability and examples stay with the
 framework (ToolUniverse's descriptor split, ``src/tooluniverse/base_tool.py:85-90`` @7bd560b, design only).
 Availability says why a tool cannot run here, as ChemGraph's runtime requirements do
 (``src/chemgraph/registry/tools.py:47-112`` @dcb129e, design only).
@@ -12,14 +12,14 @@ An entry is checked when it is made, and every problem is reported at once:
 - the input model, and every object inside it, refuses unknown keys (``extra="forbid"``; plan, M1), and every
   choice between objects in it is labelled, a discriminated union (plan, owner's decision 18);
 - there is at least one example, and each example's arguments pass the same check as a live call
-  (``dispatch.arguments``; D10; plan, M1); every hint in the input can be used by a refusal;
+  (``validation.arguments``; D10; plan, M1); every hint in the input can be used by a refusal;
 - every number and every ``Value`` in the input and return schemas has a declared unit (D10), and in the result a
   number whose unit is not ``1`` is a ``Value``, which carries an evidence kind (hook 7; plan, owner's decision 15),
   unless its unit marks it as operational, such as a job's wall time (owner's decision 16). The result is checked
   both as written, the schema the model reads, and as read back, so that a field that is text when written and a
   number when read, such as a ``Decimal``, cannot avoid either rule;
 - the result is a JSON object with declared fields, and keeps none its schema does not declare (``extra='allow'``),
-  so that no number escapes the unit rule and the output cap (``dispatch.caps``) cuts what the schema describes;
+  so that no number escapes the unit rule and the output cap (``validation.caps``) cuts what the schema describes;
 - the output cap lies between ``MINIMUM_CAP`` and budgets.toml's (D10).
 """
 
@@ -41,9 +41,8 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 from goldilocks_workbench.budgets import load_budgets
 from goldilocks_workbench.contracts.errors import INVALID_ARGUMENTS
 from goldilocks_workbench.contracts.values import CARRIES_UNIT_KEY, DIMENSIONLESS, OPERATIONAL_KEY, UNIT_KEY
-from goldilocks_workbench.dispatch.arguments import ArgumentsRefused, check_arguments, hint_problems
-from goldilocks_workbench.dispatch.caps import MINIMUM_CAP
 from goldilocks_workbench.registry.side_effects import POLICIES, CatchUp, SideEffect
+from goldilocks_workbench.validation import MINIMUM_CAP, ArgumentsRefused, check_arguments, hint_problems
 
 TOOL_ID: Final = re.compile(r"[a-z][a-z0-9_]*:[a-z][a-z0-9_]*")
 VERSION: Final = re.compile(r"\d+\.\d+\.\d+")

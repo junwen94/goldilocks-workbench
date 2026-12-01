@@ -10,8 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
 
 from goldilocks_workbench.contracts import DIMENSIONLESS, Unit
 from goldilocks_workbench.contracts.hints import NameHints, ValueHints
-from goldilocks_workbench.dispatch import ArgumentsRefused, check_arguments, refusal
-from goldilocks_workbench.dispatch.arguments import hint_problems
+from goldilocks_workbench.validation import ArgumentsRefused, check_arguments, hint_problems, refusal
 
 FORBID = ConfigDict(extra="forbid")
 COLD = (

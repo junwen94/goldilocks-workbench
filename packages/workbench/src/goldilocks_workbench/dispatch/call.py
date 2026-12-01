@@ -10,7 +10,7 @@ into finite JSON in one guarded step, so a null, a mistyped result, an instance 
 extra fields never reach the model (plan, M1: "null results refused"; D10: every number carries its unit). A result
 is read by alias and by name, and written by alias with its computed fields, as the return schema shows it.
 
-What the model gets fits an output cap (``dispatch.caps``; D10; owner's decision 22): a result over the tool's cap is
+What the model gets fits an output cap (``validation.caps``; D10; owner's decision 22): a result over the tool's cap is
 cut to valid JSON, and the store the caller gives keeps the full result under a reference (``dispatch.store``); the
 ``Outcome`` holds the full typed result either way. An envelope the tool raises or returns is held to the tool's cap,
 and the path's own envelopes (a refusal, an unavailable tool, a failure) to budgets.toml's, so that a refusal keeps
@@ -49,23 +49,26 @@ import logging
 from collections.abc import Awaitable, Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final
+from typing import Any, Final
 
 from langgraph.errors import GraphBubbleUp, is_invalid_resume
 from pydantic import BaseModel
 
-from goldilocks_workbench.budgets import load_budgets
-from goldilocks_workbench.contracts.errors import ErrorEnvelope, Problem, ToolFailure
-from goldilocks_workbench.dispatch.arguments import NAME_CUTOFF, ArgumentsRefused, check_arguments, refusal
-from goldilocks_workbench.dispatch.caps import cap_error, cap_result, dumps
+from goldilocks_workbench.contracts.errors import ErrorEnvelope, Problem, ToolFailure, failure
 from goldilocks_workbench.dispatch.store import REFERENCE, ResultStore
-
-if TYPE_CHECKING:  # the registry imports dispatch.arguments, so these are for annotations only
-    from goldilocks_workbench.registry.registry import Registry
-    from goldilocks_workbench.registry.spec import ToolContext, ToolSpec
+from goldilocks_workbench.registry.registry import Registry
+from goldilocks_workbench.registry.spec import ToolContext, ToolSpec
+from goldilocks_workbench.validation import (
+    NAME_CUTOFF,
+    ArgumentsRefused,
+    cap_result,
+    check_arguments,
+    envelope_content,
+    refusal,
+    result_content,
+)
 
 LOG: Final = logging.getLogger(__name__)
-GIVE_UP: Final = "Tell the user what happened; do not call this tool again with the same arguments."
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,21 +148,6 @@ def unknown_tool(model_name: str, known: Iterable[str]) -> ErrorEnvelope:
         problems=(Problem(field="", problem=f"no tool is called {model_name!r} here{hint}"),),
         next_steps="Call one of the tools offered in this conversation.",
     )
-
-
-def failure(kind: str, message: str) -> ErrorEnvelope:
-    """An envelope for a failure that calling again cannot mend."""
-    return ErrorEnvelope(kind=kind, retriable=False, message=message, next_steps=GIVE_UP)
-
-
-def envelope_content(envelope: ErrorEnvelope, cap: int | None = None) -> str:
-    """The JSON the model gets for an error, within ``cap`` tokens (default: budgets.toml's output cap)."""
-    return cap_error(envelope.to_message(), load_budgets().tool_results.output_cap if cap is None else cap)
-
-
-def result_content(data: Any) -> str:
-    """The JSON of a whole result: compact, non-ASCII as it is, refusing numbers that are not finite."""
-    return dumps({"result": data})
 
 
 class Dispatcher:

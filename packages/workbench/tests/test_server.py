@@ -464,9 +464,9 @@ def test_only_the_reply_nodes_text_reaches_the_chat(tmp_path: Path) -> None:
     from langchain_core.messages import AIMessage
 
     from goldilocks_workbench.models import ModelHealth
+    from goldilocks_workbench.pauses import PauseKinds
     from goldilocks_workbench.server.conversations import Conversations
     from goldilocks_workbench.server.notify import Notifier
-    from goldilocks_workbench.server.pauses import PauseKinds
 
     class Graph:
         async def astream(self, *args: Any, **kwargs: Any) -> Any:
@@ -513,9 +513,9 @@ class OutageOnce:
 
 def conversations_on(graph: Any, probe: Any) -> Any:
     from goldilocks_workbench.models import ModelHealth
+    from goldilocks_workbench.pauses import PauseKinds
     from goldilocks_workbench.server.conversations import Conversations
     from goldilocks_workbench.server.notify import Notifier
-    from goldilocks_workbench.server.pauses import PauseKinds
 
     return Conversations(
         graph, kinds=PauseKinds(), notifier=Notifier(), health=ModelHealth(), probe=probe, probe_every=0.01
