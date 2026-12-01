@@ -41,7 +41,7 @@ from langgraph.errors import is_invalid_resume
 from langgraph.types import Command
 
 from goldilocks_workbench.models.outage import ModelHealth, ModelOutage
-from goldilocks_workbench.pauses.protocol import AnswerRefused, PauseKinds, UntypedPause, cards, check_answer, rejection
+from goldilocks_workbench.pauses import AnswerRefused, PauseKinds, UntypedPause, cards, check_answer, rejection
 from goldilocks_workbench.server.frames import (
     CardFrame,
     EndFrame,

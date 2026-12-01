@@ -43,8 +43,9 @@ Checked on 2026-11-30: first at `main` `94d0dab` and on M2's branch (#38, at `03
   package imports agent code, Deep Agents, AiiDA or an MLIP package (D1; AGENTS.md, rule 4; ada D8). It has no rule
   for imports between the subpackages of `goldilocks_workbench`: `contracts/`, `registry/`, `dispatch/` and
   `modules/`, with `budgets.py`, from M1, and `models/`, `middleware/`, `server/` and `store/`, from M2 (#38).
-  `tools/checks/registry_sync.py` checks one pair only: a tool module may not reach `goldilocks_workbench.models`
-  (D11).
+  `tools/checks/registry_sync.py` checks two pairs only: a tool module may not reach `goldilocks_workbench.models`
+  (D11), and nothing under `dispatch/` may import a module list (workbench plan, M1: "adding a module changes no
+  dispatcher").
 - **The registry and the dispatch path import each other.** When it runs, `registry/spec.py` imports
   `dispatch.arguments` (`ArgumentsRefused`, `check_arguments` and `hint_problems`, for the examples and input fields
   it checks when a tool is registered) and `dispatch.caps` (`MINIMUM_CAP`). `dispatch/langchain.py` imports

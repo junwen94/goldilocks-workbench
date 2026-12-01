@@ -39,7 +39,7 @@ from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResp
 from langchain_core.messages import AIMessage, AnyMessage, SystemMessage, ToolMessage
 
 from goldilocks_workbench.contracts.errors import failure
-from goldilocks_workbench.validation.caps import envelope_content
+from goldilocks_workbench.validation import envelope_content
 
 Handler = Callable[[ModelRequest[Any]], ModelResponse[Any]]
 AsyncHandler = Callable[[ModelRequest[Any]], Awaitable[ModelResponse[Any]]]

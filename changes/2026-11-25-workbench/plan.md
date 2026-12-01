@@ -857,16 +857,16 @@ convergence-study practice (task 4); literature queries (D49); units and convent
   schema; no LLM call inside a tool (D11); chat never imports agent code, Deep Agents, AiiDA or MLIP packages and has
   no shell (D1, D35); shipped configurations never set LangSmith variables (D48); no native input files (D37);
   nothing private (no D7 details or data, no deployment details); English only, except UI translation files.
-- `REVIEW.md` high-risk paths: category 1 (physics)
-  `packages/agent/**/{aiida/routes,aiida/checks,mlip,post_analysis}/**`, `**/structure_builder/**`, `**/units*`,
-  `**/checks/*.toml`, `**/dft_client/pin.json`, `evals/scoring/**`; category 2 (external contracts) `**/server/**`,
-  `**/pauses/**`, `frontend/packages/types/**`, `**/cli.py`, the research-record schema, the D31 format, the
-  task-package format; category 3 (security and deployment) `**/server/security.py`, `**/pauses/**`,
-  `**/server/conversations.py` (the pending-pause check and the thread locks; M2), `**/models/credentials.py` (M2),
-  `packages/agent/**/{sandbox,executor/caps.py,aiida/profile.py}`, `**/config.py`, `deploy/**`, `desktop/**`,
-  `.github/workflows/**`, dependency declarations; category 4 `AGENTS.md`, `REVIEW.md`, `tools/**`, `**/budgets.toml`,
-  `changes/**`, `docs/developer/skills/**`; category 5 `**/store/**`, `packages/chat/**/retention.py`,
-  `packages/agent/**/memory.py`, task-folder and record writing and deletion, AiiDA profile creation and migration.
+- `REVIEW.md` high-risk paths: category 1 (physics) `packages/agent/**/{aiida/routes,aiida/checks,mlip}/**`,
+  `**/post_analysis/**`, `**/structure_builder/**`, `**/units*`, `**/checks/*.toml`, `**/dft_client/pin.json`,
+  `evals/scoring/**`; category 2 (external contracts) `**/server/**`, `**/pauses/**`, `frontend/packages/types/**`,
+  `**/cli.py`, the research-record schema, the D31 format, the task-package format; category 3 (security and deployment)
+  `**/server/security.py`, `**/pauses/**`, `**/server/conversations.py` (the pending-pause check and the thread locks;
+  M2), `**/models/credentials.py` (M2), `packages/agent/**/{sandbox,executor/caps.py,aiida/profile.py}`,
+  `packages/ada/**/slurm/**` (ada D5), `**/config.py`, `deploy/**`, `desktop/**`, `.github/workflows/**`, dependency
+  declarations; category 4 `AGENTS.md`, `REVIEW.md`, `NOTICE`, `tools/**`, `**/budgets.toml`, `changes/**`,
+  `docs/developer/skills/**`; category 5 `**/store/**`, `packages/chat/**/retention.py`, `packages/agent/**/memory.py`,
+  task-folder and record writing and deletion, AiiDA profile creation and migration.
 
 ## Order of work
 

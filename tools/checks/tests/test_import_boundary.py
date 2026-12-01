@@ -13,6 +13,8 @@ SCRIPT = Path(__file__).resolve().parents[1] / "import_boundary.py"
 REPO = Path(__file__).resolve().parents[3]
 SHARED = Path("packages/workbench/src/goldilocks_workbench")
 LAYERS = "LAYERS in tools/checks/import_boundary.py"
+INSIDE = "a module inside goldilocks_workbench.registry; a form takes only"
+NOT_ALL = "from goldilocks_workbench.registry, which is not in its __all__"
 
 
 def load() -> ModuleType:
@@ -287,7 +289,8 @@ def test_imports_the_table_allows_pass(tree: Path) -> None:
 
 
 def test_a_module_named_like_another_unit_is_not_that_unit(tree: Path) -> None:
-    put(tree, "dispatch/x.py", "from goldilocks_workbench.store import open_database\n")
+    """dispatch/store.py belongs to unit dispatch, so its import of unit store is checked against dispatch's row."""
+    put(tree, "dispatch/store.py", "from goldilocks_workbench.store import open_database\n")
     result = run(tree)
     assert result.returncode == 1
     assert (
@@ -311,6 +314,24 @@ def test_relative_imports_are_resolved_at_any_depth(tree: Path, code: str, allow
     assert result.returncode == (0 if allowed else 1), result.stdout
     if not allowed:
         assert "goldilocks_workbench.modules imports" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("relative", "code", "allowed"),
+    [
+        ("registry/__init__.py", "from .spec import Form\nfrom . import spec\n", True),
+        ("modules/finder/__init__.py", "from .. import registry\nfrom ...registry import Registry\n", True),
+        ("registry/__init__.py", "from ..dispatch import call\n", False),
+    ],
+)
+def test_an_init_s_relative_imports_are_resolved_against_its_own_package(
+    tree: Path, relative: str, code: str, allowed: bool
+) -> None:
+    put(tree, relative, code)
+    result = run(tree)
+    assert result.returncode == (0 if allowed else 1), result.stdout
+    if not allowed:
+        assert "goldilocks_workbench.registry imports goldilocks_workbench.dispatch" in result.stdout
 
 
 @pytest.mark.parametrize("code", ["from ... import dispatch\n", "from ...x import y\n"])
@@ -349,6 +370,13 @@ def test_a_dynamic_import_that_cannot_be_read_fails_in_the_shared_package(tree: 
     result = run(tree)
     assert result.returncode == 1
     assert "that is not a literal; the table cannot be checked" in result.stdout
+
+
+def test_a_dynamic_import_with_a_leading_dot_past_the_package_fails(tree: Path) -> None:
+    put(tree, "registry/spec.py", "import importlib\nimportlib.import_module('...x', package='goldilocks_workbench')\n")
+    result = run(tree)
+    assert result.returncode == 1
+    assert "import_module('...x', 'goldilocks_workbench') goes past the top package" in result.stdout
 
 
 def test_a_dynamic_import_that_cannot_be_read_is_not_a_problem_elsewhere(tree: Path) -> None:
@@ -400,7 +428,8 @@ def test_a_tool_module_may_use_the_pause_protocol_and_not_the_server(tree: Path)
 
 
 def test_the_shared_package_s_tests_are_not_bound_by_the_table(tree: Path) -> None:
-    plant(tree, "workbench", "from goldilocks_workbench.dispatch.call import dispatch\n", "test_x.py", "tests")
+    code = "from goldilocks_workbench.dispatch.call import dispatch\nfrom goldilocks_workbench import nothing_here\n"
+    plant(tree, "workbench", code, "test_x.py", "tests")
     assert run(tree).returncode == 0
 
 
@@ -426,28 +455,99 @@ def shared(tree: Path) -> Path:
 
 @pytest.mark.parametrize("folder", ["chat", "ada", "agent"])
 @pytest.mark.parametrize(
-    "code",
+    ("code", "expected"),
     [
-        "from goldilocks_workbench.registry.profile import Profile\n",
-        "import goldilocks_workbench.registry.profile\n",
-        "import goldilocks_workbench.registry.profile as p\n",
-        "from goldilocks_workbench.registry.catalogue import catalogue\n",
-        "from goldilocks_workbench.registry import profile\n",
-        "from goldilocks_workbench.registry import _hidden\n",
-        "from goldilocks_workbench import registry\nregistry.profile.Profile\n",
-        "import goldilocks_workbench.registry as r\nr.profile\n",
-        "import goldilocks_workbench\ngoldilocks_workbench.registry.profile\n",
-        "import goldilocks_workbench.registry\ngoldilocks_workbench.registry.profile.Profile\n",
-        "import importlib\nimportlib.import_module('goldilocks_workbench.registry.profile')\n",
-        "from goldilocks_workbench import nothing_here\n",
+        (
+            "from goldilocks_workbench.registry.profile import Profile\n",
+            f"imports goldilocks_workbench.registry.profile, {INSIDE}",
+        ),
+        (
+            "import goldilocks_workbench.registry.profile\n",
+            f"imports goldilocks_workbench.registry.profile, {INSIDE}",
+        ),
+        (
+            "import goldilocks_workbench.registry.profile as p\n",
+            f"imports goldilocks_workbench.registry.profile, {INSIDE}",
+        ),
+        (
+            "from goldilocks_workbench.registry.catalogue import catalogue\n",
+            f"imports goldilocks_workbench.registry.catalogue, {INSIDE}",
+        ),
+        (
+            "import importlib\nimportlib.import_module('goldilocks_workbench.registry.profile')\n",
+            f"imports goldilocks_workbench.registry.profile, {INSIDE}",
+        ),
+        (
+            "from goldilocks_workbench.registry import profile\n",
+            f"from goldilocks_workbench.registry import takes 'profile' {NOT_ALL}",
+        ),
+        (
+            "from goldilocks_workbench.registry import _hidden\n",
+            f"from goldilocks_workbench.registry import takes '_hidden' {NOT_ALL}",
+        ),
+        (
+            "from goldilocks_workbench import registry\nregistry.profile.Profile\n",
+            f"registry.profile takes 'profile' {NOT_ALL}",
+        ),
+        (
+            "from goldilocks_workbench import registry as reg\nreg.profile.Profile\n",
+            f"reg.profile takes 'profile' {NOT_ALL}",
+        ),
+        (
+            "import goldilocks_workbench.registry as r\nr.profile\n",
+            f"r.profile takes 'profile' {NOT_ALL}",
+        ),
+        (
+            "import goldilocks_workbench\ngoldilocks_workbench.registry.profile\n",
+            f"goldilocks_workbench.registry.profile takes 'profile' {NOT_ALL}",
+        ),
+        (
+            "import goldilocks_workbench.registry\ngoldilocks_workbench.registry.profile.Profile\n",
+            f"goldilocks_workbench.registry.profile takes 'profile' {NOT_ALL}",
+        ),
     ],
 )
-def test_a_form_taking_a_name_outside_a_unit_s_all_fails(shared: Path, folder: str, code: str) -> None:
+def test_a_form_taking_a_name_outside_a_unit_s_all_fails(shared: Path, folder: str, code: str, expected: str) -> None:
     plant(shared, folder, code)
     result = run(shared)
     assert result.returncode == 1
     assert f"packages/{folder}/src/{MODULES[folder]}/planted.py:" in result.stdout
-    assert "__all__" in result.stdout or "is no unit" in result.stdout
+    assert expected in result.stdout, result.stdout
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        (
+            "from goldilocks_workbench import nothing_here\n",
+            "imports 'nothing_here' from goldilocks_workbench, which is no unit",
+        ),
+        (
+            "import goldilocks_workbench.nothing_here\n",
+            "imports goldilocks_workbench.nothing_here: 'nothing_here' is no unit",
+        ),
+        (
+            "import goldilocks_workbench\ngoldilocks_workbench.nothing_here\n",
+            "'nothing_here' is no unit of goldilocks_workbench",
+        ),
+    ],
+)
+def test_a_form_naming_no_unit_fails(shared: Path, code: str, expected: str) -> None:
+    plant(shared, "chat", code)
+    result = run(shared)
+    assert result.returncode == 1
+    assert expected in result.stdout, result.stdout
+
+
+def test_a_module_inside_a_unit_without_init_is_inside_it(shared: Path) -> None:
+    put(shared, "dft_client/client.py", "class Client: ...\n")
+    plant(shared, "chat", "from goldilocks_workbench.dft_client.client import Client\n")
+    result = run(shared)
+    assert result.returncode == 1
+    assert (
+        "imports goldilocks_workbench.dft_client.client, a module inside goldilocks_workbench.dft_client"
+        in result.stdout
+    )
 
 
 @pytest.mark.parametrize(
@@ -468,20 +568,46 @@ def test_a_form_taking_names_a_unit_exports_passes(shared: Path, code: str) -> N
     assert result.returncode == 0, result.stdout
 
 
+def test_an_annotated_all_counts(shared: Path) -> None:
+    put(shared, "registry/__init__.py", '__all__: list[str] = ["Profile"]\n')
+    plant(shared, "chat", "from goldilocks_workbench.registry import Profile\n")
+    assert run(shared).returncode == 0
+
+
 def test_the_rule_binds_a_form_s_tests_too(shared: Path) -> None:
     plant(shared, "ada", "from goldilocks_workbench.registry.profile import Profile\n", "test_x.py", "tests")
     result = run(shared)
     assert result.returncode == 1
-    assert "packages/ada/tests/test_x.py:1: imports goldilocks_workbench.registry.profile" in result.stdout
+    assert f"packages/ada/tests/test_x.py:1: imports goldilocks_workbench.registry.profile, {INSIDE}" in result.stdout
 
 
-@pytest.mark.parametrize("exports", ['sorted(["Profile"])', '["Profile"] + []', "names"])
-def test_a_unit_whose_all_is_not_a_literal_exports_nothing(shared: Path, exports: str) -> None:
+@pytest.mark.parametrize(
+    "exports",
+    [
+        'sorted(["Profile"])',
+        '["Profile"] + []',
+        "names",
+        '["Profile", names[0]]',
+        '["Profile"]\n__all__ += ["Spec"]',
+        '["Profile"]\n__all__.append("Spec")',
+        '["Spec"]\n__all__ = ["Profile"]',
+        '["Profile"]\nif names:\n    __all__ = ["Profile", "Spec"]',
+    ],
+)
+def test_a_unit_whose_all_is_not_one_unchanged_literal_exports_nothing(shared: Path, exports: str) -> None:
     put(shared, "registry/__init__.py", f'names = ["Profile"]\n__all__ = {exports}\n')
     plant(shared, "chat", "from goldilocks_workbench.registry import Profile\n")
     result = run(shared)
     assert result.returncode == 1
-    assert "takes 'Profile' from goldilocks_workbench.registry, which is not in its __all__" in result.stdout
+    assert f"takes 'Profile' {NOT_ALL}" in result.stdout
+
+
+@pytest.mark.parametrize("relative", ["budgets.py", "__init__.py"])
+def test_a_name_exported_by_a_module_unit_and_a_package_fails(shared: Path, relative: str) -> None:
+    put(shared, relative, '__all__ = ["Profile"]\n')
+    result = run(shared)
+    assert result.returncode == 1
+    assert "'Profile' is exported by" in result.stdout and "registry; each name has one home" in result.stdout
 
 
 def test_a_name_exported_by_two_units_fails(shared: Path) -> None:

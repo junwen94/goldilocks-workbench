@@ -23,10 +23,12 @@ module such as budgets.py, or the package's own __init__.py. It fails on:
 
 In every other package with a rule, a form takes from a unit of the shared package only the names in that unit's
 literal __all__: `from goldilocks_workbench.registry import Profile`, not `goldilocks_workbench.registry.profile` by
-any import, nor an attribute chain on a name bound to a unit (`registry.profile.Profile`; bindings are read from the
-imports, without following reassignments). A unit whose __all__ is not a literal list or tuple of strings exports
-nothing; a top-level module unit, such as goldilocks_workbench.budgets, is taken as it is. A name in the literal
-__all__ of two units fails too: each name has one home.
+any import, nor an attribute chain on a name bound to a unit (`registry.profile.Profile`; bindings are read from all
+the file's imports, without following scopes or reassignments, so a parameter that shares a bound name is read as the
+unit). A package unit whose __all__ is not one literal list or tuple of strings, assigned once and never changed,
+exports nothing; a top-level module unit, such as goldilocks_workbench.budgets, is taken as it is. A name in the
+literal __all__ of two units (packages, top-level modules or the package's own __init__.py) fails too: each name has
+one home.
 
 Imports by name in `__import__("x")` and `importlib.import_module("x")` count too, also under another name
 (`from importlib import import_module as im`), with the name as a keyword (`import_module(name="x")`), and with a
@@ -200,11 +202,6 @@ def read_imports(tree: ast.AST, package: str | None = None, strict: bool = False
     return found
 
 
-def imported_names(tree: ast.AST) -> list[tuple[int, str]]:
-    """Every absolute import in the tree, as (line, dotted name)."""
-    return [(i.line, i.module) for i in read_imports(tree) if i.module]
-
-
 def skipped(folder: str) -> bool:
     """Hidden folders (.venv, .mypy_cache, ...) and __pycache__, inside a package or directly under packages/."""
     return folder.startswith(".") or folder == "__pycache__"
@@ -270,7 +267,7 @@ def shown(unit: str) -> str:
 @dataclass(frozen=True)
 class SharedTree:
     """What the checks need to know about the shared package: its units, which of them are packages, and the
-    literal __all__ of each package unit (None when it has none, or not a literal one)."""
+    literal __all__ of each unit (None when it has none, or not one literal list it never changes)."""
 
     units: frozenset[str]
     packages: frozenset[str]
@@ -285,25 +282,30 @@ def unit_of(relative: Path) -> str:
     return relative.parts[0] if len(relative.parts) > 1 else relative.stem
 
 
+def mentions_all(node: ast.AST) -> bool:
+    return isinstance(node, ast.Name) and node.id == "__all__"
+
+
 def literal_all(path: Path) -> frozenset[str] | None:
-    """The strings of a module's top-level `__all__ = [...]` or `(...)`; None if it has none, or not a literal one."""
+    """The strings of a module's `__all__`, if it is assigned once, at the top level, as a literal list or tuple of
+    strings, and never changed (no second assignment, `+=`, `append`, `extend` or `del`); otherwise None."""
     try:
         tree = ast.parse(path.read_bytes())
     except (OSError, SyntaxError):
         return None
-    for node in tree.body:
-        targets: list[ast.expr]
-        value: ast.expr | None
-        if isinstance(node, ast.Assign):
-            targets, value = node.targets, node.value
-        elif isinstance(node, ast.AnnAssign):
-            targets, value = [node.target], node.value
-        else:
-            continue
-        if any(isinstance(t, ast.Name) and t.id == "__all__" for t in targets):
-            if isinstance(value, ast.List | ast.Tuple) and all(literal(e) is not None for e in value.elts):
-                return frozenset(literal(e) or "" for e in value.elts)
-            return None
+    changes = [
+        node
+        for node in ast.walk(tree)
+        if (isinstance(node, ast.Assign) and any(mentions_all(t) for t in node.targets))
+        or (isinstance(node, ast.AnnAssign | ast.AugAssign) and mentions_all(node.target))
+        or (isinstance(node, ast.Delete) and any(mentions_all(t) for t in node.targets))
+        or (isinstance(node, ast.Attribute) and mentions_all(node.value))
+    ]
+    if len(changes) != 1 or changes[0] not in tree.body or not isinstance(changes[0], ast.Assign | ast.AnnAssign):
+        return None
+    value = changes[0].value
+    if isinstance(value, ast.List | ast.Tuple) and all(literal(e) is not None for e in value.elts):
+        return frozenset(literal(e) or "" for e in value.elts)
     return None
 
 
@@ -312,7 +314,12 @@ def shared_tree(root: Path) -> SharedTree:
     files = python_files(source) if source.is_dir() else []
     units = {unit_of(path.relative_to(source)) for path in files}
     packages = {path.relative_to(source).parts[0] for path in files if len(path.relative_to(source).parts) > 1}
-    exports = {unit: literal_all(source / unit / "__init__.py") for unit in sorted(packages)}
+    exports = {
+        unit: literal_all(source / "__init__.py" if unit == ROOT else source / unit / "__init__.py")
+        if unit in packages or unit == ROOT
+        else literal_all(source / f"{unit}.py")
+        for unit in sorted(units)
+    }
     return SharedTree(frozenset(units), frozenset(packages), exports)
 
 

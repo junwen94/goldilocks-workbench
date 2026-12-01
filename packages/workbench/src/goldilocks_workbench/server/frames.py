@@ -18,7 +18,7 @@ from typing import Annotated, Literal
 from fastapi.sse import ServerSentEvent
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from goldilocks_workbench.pauses.protocol import PauseCard
+from goldilocks_workbench.pauses import PauseCard
 
 _FRAME = ConfigDict(extra="forbid", frozen=True)
 

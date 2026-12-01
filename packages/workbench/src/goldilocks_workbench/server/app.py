@@ -46,7 +46,7 @@ from goldilocks_workbench.models.layer import ModelLayer
 from goldilocks_workbench.models.outage import HealthChange
 from goldilocks_workbench.models.settings import Role
 from goldilocks_workbench.models.usage import EventLog
-from goldilocks_workbench.pauses.protocol import FEEDBACK_LENGTH, PauseKinds, UntypedPause
+from goldilocks_workbench.pauses import FEEDBACK_LENGTH, PauseKinds, UntypedPause
 from goldilocks_workbench.server.conversations import Conversations
 from goldilocks_workbench.server.frames import CardFrame, to_event
 from goldilocks_workbench.server.notify import ClosingEvent, ModelHealthEvent, Notifier

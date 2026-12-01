@@ -56,11 +56,11 @@ plan mode (2026-12-01). No reason of the owner's recorded. Claude's reasons:
 ### 2. The pause protocol moves to a new subpackage, `pauses/`
 
 **Decision.**
-- `server/pauses.py` moves to `pauses/protocol.py`, unchanged but for its imports and the module names in its
-  docstring. `PauseCard` moves there from `server/frames.py`, unchanged, since the protocol builds it (`card`, `cards`)
-  and checks answers against it (`check_answer`, `rejection`). Its model configuration, `extra="forbid",
-  frozen=True`, is written again in `protocol.py`: `server/frames.py` keeps its private `_FRAME` for its own frames,
-  and `pauses.py`'s `_STRICT` (which adds `strict=True`) is not used for it.
+- `server/pauses.py` moves to `pauses/protocol.py`, unchanged but for its imports, the module names in its docstring
+  and a paragraph there on its new place. `PauseCard` moves there from `server/frames.py`, unchanged, since the
+  protocol builds it (`card`, `cards`) and checks answers against it (`check_answer`, `rejection`). Its model
+  configuration, `extra="forbid", frozen=True`, is written again in `protocol.py`: `server/frames.py` keeps its
+  private `_FRAME` for its own frames, and `pauses.py`'s `_STRICT` (which adds `strict=True`) is not used for it.
 - `pauses/__init__.py` exports the protocol. `server/frames.py` imports `PauseCard` for `CardFrame`;
   `server/conversations.py` and `server/app.py` import the rest from `pauses`. Nothing in `pauses/` imports another
   unit, so a tool module or the light agent can import it without reaching the server or the model layer.
@@ -271,12 +271,12 @@ check's failure then names a rule it already knows.
 - D3 still holds, on Claude's reasons, chosen by the owner (the chat's graph is `create_agent`'s loop; choosing,
   confirming and editing are covered by middleware and `interrupt()` in tools; one loop and runtime for all three
   forms). Decision 2 is what lets a tool module pause through the protocol, as D3's "Choosing" has it.
-- D6 still holds, on the owner's call (no further reason recorded): a tool that imports `contracts`, `registry`,
-  `pauses`, `dft_client` or `post_analysis` needs no change outside its module; its Revisit-if ("adding a tool
-  regularly requires changes outside that tool") is not met.
-- D10 still holds, on the owner's reason ("I want a tool, where needed, to have its own GUI inside this app") and on
-  the amendments Claude proposed, to which the owner did not object (no reason recorded): the argument checks and the
-  output cap are unchanged, and only their folder moves.
+- D6 still holds, on the owner's call (the agent must be extensible to connect all kinds of tools; no further reason
+  recorded): a tool that imports `contracts`, `registry`, `pauses`, `dft_client` or `post_analysis` needs no change
+  outside its module; its Revisit-if ("adding a tool regularly requires changes outside that tool") is not met.
+- D10 still holds, on the owner's reason ("I want a tool, where needed, to have its own GUI inside this app";
+  translated from Chinese by Claude) and on the amendments Claude proposed, to which the owner did not object (no
+  reason recorded): the argument checks and the output cap are unchanged, and only their folder moves.
 - D11's "No hidden models" still holds, on Claude's proposal, to which the owner did not object (no reason recorded):
   no tool reaches the model layer, and `registry_sync.py`'s checks are unchanged.
 - D20 still holds, on the owner's call ("a container as well, and an app as well"; no further reason recorded), and
@@ -327,8 +327,9 @@ REVIEW.md                                             **/pauses/** in categories
 AGENTS.md                                             rule 11; the healthy run's counts
 docs/developer/adding-a-tool.md                       what a tool module may import
 changes/2026-11-25-workbench/plan.md                  "Files that change" (validation/, pauses/,
-                                                      modules/post_analysis/), its REVIEW.md summary and the pause
-                                                      protocol's row in "Spec items resolved here" name the new paths
+                                                      modules/post_analysis/) and the pause protocol's row in "Spec
+                                                      items resolved here" name the new paths; its summary of
+                                                      REVIEW.md's high-risk paths is brought in line with REVIEW.md
 ```
 
 No accepted record names a moved path: `git grep` finds them in the workbench plan only, which may change until its

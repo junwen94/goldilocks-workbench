@@ -45,7 +45,7 @@ from goldilocks_workbench.dispatch.call import Outcome, adispatch, dispatch, unk
 from goldilocks_workbench.dispatch.store import ResultStore
 from goldilocks_workbench.registry.registry import Registry
 from goldilocks_workbench.registry.spec import Form, ToolContext, ToolSpec, frozen_json
-from goldilocks_workbench.validation.caps import envelope_content
+from goldilocks_workbench.validation import envelope_content
 
 LOG: Final = logging.getLogger(__name__)
 _CALL_ID: Final[ContextVar[str | None]] = ContextVar("goldilocks_tool_call_id", default=None)
