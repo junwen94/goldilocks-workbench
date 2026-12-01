@@ -110,8 +110,7 @@ def list_problems(
 
 def registry_problems(lists: Mapping[str, Sequence[Any]]) -> list[str]:
     """One registry of every package's modules, and every form's profile, built without a problem."""
-    from goldilocks_workbench.registry import Form, Registry, RegistryError
-    from goldilocks_workbench.registry.profile import Profile
+    from goldilocks_workbench.registry import Form, Profile, Registry, RegistryError
 
     try:
         everything = Registry(module for modules in lists.values() for module in modules)

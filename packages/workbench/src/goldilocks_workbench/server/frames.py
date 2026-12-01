@@ -13,10 +13,12 @@ results come with their modules (M3, M4).
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from fastapi.sse import ServerSentEvent
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+
+from goldilocks_workbench.pauses.protocol import PauseCard
 
 _FRAME = ConfigDict(extra="forbid", frozen=True)
 
@@ -40,17 +42,6 @@ class ToolStatusFrame(BaseModel):
     call_id: str
     tool: str
     state: Literal["started", "succeeded", "failed"]
-
-
-class PauseCard(BaseModel):
-    """One pending pause: its ID, which is LangGraph's interrupt ID and stays the same across restarts (S4), its kind,
-    its typed payload and the JSON Schema of the answer it takes."""
-
-    model_config = _FRAME
-    pause_id: str
-    kind: str
-    payload: dict[str, Any]
-    answer_schema: dict[str, Any]
 
 
 class CardFrame(BaseModel):

@@ -20,14 +20,14 @@ checkpointed it fails the thread on every later call. Each call left without an 
 after the answers that did land. As in the predecessor, the repair is made on the messages of each model call and
 never written back to the state, so it costs little to redo and it heals threads that were already broken. It is also
 prevented at the source: the server answers a pending card with a rejection when the user types instead
-(``server.pauses``; the plan's "text typed at a pending card counts as a rejection with feedback"). A tool call with
+(``pauses.protocol``; the plan's "text typed at a pending card counts as a rejection with feedback"). A tool call with
 no ID gets an answer with the ID "", where the predecessor's repair stopped with a ``KeyError``.
 
 The third carried fix, the parallel-call split, is in the model layer (``models.split``): the pieces of a streamed
 reply are joined inside the chat model, before any middleware sees the message.
 
 Changes from the predecessor: LangChain middleware on LangChain messages instead of functions on litellm's message
-dicts, and the error answer is the dispatch path's envelope (``dispatch.call.failure``), as every tool error is.
+dicts, and the error answer is the dispatch path's envelope (``contracts.failure``), as every tool error is.
 """
 
 from __future__ import annotations
@@ -38,7 +38,8 @@ from typing import Any, Final
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
 from langchain_core.messages import AIMessage, AnyMessage, SystemMessage, ToolMessage
 
-from goldilocks_workbench.dispatch.call import envelope_content, failure
+from goldilocks_workbench.contracts.errors import failure
+from goldilocks_workbench.validation.caps import envelope_content
 
 Handler = Callable[[ModelRequest[Any]], ModelResponse[Any]]
 AsyncHandler = Callable[[ModelRequest[Any]], Awaitable[ModelResponse[Any]]]

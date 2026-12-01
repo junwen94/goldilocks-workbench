@@ -59,10 +59,10 @@ Paths that do not exist yet are listed so that the rule holds when they arrive (
    agent's calcfunctions and their panels; ada D11),
    `**/structure_builder/**` (the backend module and its frontend panel), `**/units*`, `**/checks/*.toml`,
    `**/dft_client/pin.json`, `evals/scoring/**`.
-2. **External contracts**: `**/server/**`, `frontend/packages/types/**`, `**/cli.py`, the research-record schema,
-   the D31 receipt and answers format, the evaluation task-package format.
-3. **Security and deployment**: `**/server/security.py`, `**/server/pauses.py`, `**/server/conversations.py` (the
-   pending-pause check and the thread locks), `**/models/credentials.py`,
+2. **External contracts**: `**/server/**`, `**/pauses/**` (the pause and card protocol), `frontend/packages/types/**`,
+   `**/cli.py`, the research-record schema, the D31 receipt and answers format, the evaluation task-package format.
+3. **Security and deployment**: `**/server/security.py`, `**/pauses/**` (the strict check of every answer),
+   `**/server/conversations.py` (the pending-pause check and the thread locks), `**/models/credentials.py`,
    `packages/agent/src/goldilocks_agent/sandbox/**`, `packages/agent/src/goldilocks_agent/executor/caps.py`,
    `packages/agent/src/goldilocks_agent/aiida/profile.py`, `packages/ada/src/goldilocks_ada/slurm/**` (the commands
    Ada runs on SCARF; ada D5), `**/config.py`, `deploy/**`, `desktop/**`,

@@ -11,8 +11,7 @@ import pytest
 from langgraph.types import Interrupt
 from pydantic import BaseModel, ConfigDict
 
-from goldilocks_workbench.server.notify import QUEUE_SIZE, ModelHealthEvent, Notifier, RunStateEvent
-from goldilocks_workbench.server.pauses import (
+from goldilocks_workbench.pauses.protocol import (
     CHOOSE,
     CONFIRM,
     AnswerRefused,
@@ -27,6 +26,7 @@ from goldilocks_workbench.server.pauses import (
     pause,
     rejection,
 )
+from goldilocks_workbench.server.notify import QUEUE_SIZE, ModelHealthEvent, Notifier, RunStateEvent
 
 KINDS = PauseKinds()
 

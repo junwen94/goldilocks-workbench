@@ -16,9 +16,9 @@ from model_fakes import FakeLitellm
 
 from goldilocks_workbench.middleware import RepairOrphanedToolCalls, SingleSystemMessage
 from goldilocks_workbench.models import ModelLayer, RetryPolicy, Role
-from goldilocks_workbench.server import CHOOSE, ServerSettings, create_app
+from goldilocks_workbench.pauses import CHOOSE, ChooseAnswer, ChoosePayload, Option, pause
+from goldilocks_workbench.server import ServerSettings, create_app
 from goldilocks_workbench.server.app import Session, local_session
-from goldilocks_workbench.server.pauses import ChooseAnswer, ChoosePayload, Option, pause
 
 TOKEN = "test-token-0123456789"
 PORT = 8765

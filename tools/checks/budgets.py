@@ -132,7 +132,7 @@ ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 def corpus(root: Path, seed: int = CORPUS_SEED, size: int = CORPUS_SIZE) -> list[str]:
     """Results and errors as the dispatch path serialises them, raw text, and the predecessor's recorded results."""
     from goldilocks_workbench.contracts import ErrorEnvelope, Problem
-    from goldilocks_workbench.dispatch.call import envelope_content, result_content
+    from goldilocks_workbench.validation import envelope_content, result_content
 
     rng = random.Random(seed)
     texts = [result_content(_document(rng, depth=0)) for _ in range(size)]

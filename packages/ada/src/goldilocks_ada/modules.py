@@ -5,8 +5,7 @@ Adding a module means adding its folder and its entry here: no dispatcher or for
 """
 
 from goldilocks_workbench.modules import MODULES as SHARED
-from goldilocks_workbench.registry import Form, Registry, ToolModule
-from goldilocks_workbench.registry.profile import Profile
+from goldilocks_workbench.registry import Form, Profile, Registry, ToolModule
 
 MODULES: tuple[ToolModule, ...] = ()
 
